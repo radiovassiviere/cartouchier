@@ -1,0 +1,10 @@
+{
+  "name": "Cartouchier",
+  "short_name": "Cartouchier",
+  "description": "Lanceur de sons en direct",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#121316",
+  "theme_color": "#121316",
+  "icons": [{ "src": "app/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,2961 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121316">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Cartouchier</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=" type="image/svg+xml">
+<link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=">
+<style>
+/*
+VOICE  : console de studio radio, sobre et lisible à distance, en direct
+IDEA   : la machine à cartouches (cart machine) : des cartouches étiquetées, colorées
+PICTURE: la grille de cartouches, chacune avec sa forme d'onde en filigrane
+COLOUR : fond anthracite, cartouches à la couleur choisie, rouge/ambre pour l'arrêt
+TYPE   : police système, chiffres tabulaires pour les décomptes
+LAYOUT : commandes en haut, sets à gauche, grille au centre, réglages à droite
+*/
+:root {
+  color-scheme: dark;
+  --bg: #121316;
+  --panel: #1b1d22;
+  --panel2: #24272e;
+  --line: #2f333b;
+  --ink: #eceef2;
+  --mute: #9aa0ab;
+  --red: #e5484d;
+  --amber: #f5a524;
+  --green: #46d17a;
+  --accent: #3e8bff;
+  --gap: 8px;
+  --left-w: 230px;
+  --right-w: 380px;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+input, select, button { font: inherit; color: inherit; }
+kbd {
+  font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: rgba(255,255,255,.12);
+  margin-left: 4px;
+}
+.spacer { flex: 1; }
+
+/* ---- Barre du haut ---- */
+:root { --onair-h: 76px; --pill-h: calc(var(--onair-h) - 12px); }
+.top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 11px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.tb { display: flex; align-items: center; gap: 6px; flex: none; }
+.top-grip {
+  position: absolute; left: 0; right: 0; bottom: -4px; height: 12px;
+  cursor: ns-resize; z-index: 5; touch-action: none;
+  display: grid; place-items: center;
+}
+.top-grip span { width: 46px; height: 4px; border-radius: 2px; background: #3a3e47; transition: background .12s, width .12s; }
+.top-grip:hover span, body.resizing .top-grip span { background: var(--accent); width: 70px; }
+body.resizing, body.resizing * { cursor: ns-resize !important; }
+.qchip { height: clamp(30px, calc(var(--pill-h) * .6), 60px) !important; font-size: clamp(12px, calc(var(--pill-h) * .2), 16px) !important; }
+.tb-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: var(--line); }
+.tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; max-width: 22vw; }
+body.left-open .tabs { display: none; }
+.tab {
+  border: 1px solid var(--line); background: transparent; color: var(--mute);
+  border-radius: 8px; padding: 6px 10px; white-space: nowrap; cursor: pointer; position: relative;
+}
+.tab.active { background: var(--panel2); color: var(--ink); border-color: #444a55; }
+.tab.live::after {
+  content: ""; position: absolute; top: 4px; right: 4px;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+}
+
+/* Boutons-icônes : la fonction est dans l'infobulle */
+.ibtn {
+  width: 40px; height: 40px; flex: none;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel2); color: var(--ink);
+  cursor: pointer; padding: 0;
+}
+.ibtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ibtn svg .fill { fill: currentColor; stroke: none; }
+.ibtn:hover { border-color: #4a505b; }
+.ibtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ibtn.warn { background: #3a2d12; border-color: #6b5220; color: #ffc24d; }
+.ibtn.danger { background: #3b1719; border-color: #6e2a2e; color: #ff7b80; }
+.ibtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Zone « En cours », séparée du reste */
+.onair {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--onair-h, 76px);
+  padding: 5px 8px 5px 0;
+  background: #0b0c0e;
+  border: 1px solid #2a2d34;
+  border-radius: 11px;
+  box-shadow: inset 0 1px 6px rgba(0,0,0,.6);
+  overflow: hidden;
+}
+.onair-label {
+  flex: none;
+  align-self: stretch;
+  display: grid; place-items: center;
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  padding: 0 5px;
+  font-size: 10px; font-weight: 700; color: #6f7581;
+  border-left: 1px solid #23262c;
+}
+.onair.over { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.pills {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  align-items: center;
+  height: 100%;
+}
+.pills:empty::before { content: "Aucun son en cours — glissez une cartouche ici pour la mettre en file"; color: #4f545e; font-size: 12px; }
+.chain { display: flex; align-items: center; gap: 4px; flex: none; }
+.pill {
+  --c: #3e63dd;
+  position: relative;
+  flex: none;
+  display: flex; align-items: center; gap: 6px;
+  container-type: size;
+  height: var(--pill-h);
+  width: clamp(210px, calc(var(--pill-h) * 4), 480px);
+  padding: 4px 6px 7px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--c) 70%, #000);
+  background: color-mix(in srgb, var(--c) 32%, #101114);
+  cursor: pointer;
+  overflow: hidden;
+  text-align: left;
+  -webkit-user-select: none; user-select: none;
+}
+.pill:hover { border-color: #fff; }
+.pill.over { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pill-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 100%; }
+.pill-name {
+  font-size: clamp(12px, 21cqh, 24px);
+  line-height: 1.15;
+  color: rgba(255,255,255,.92);
+  overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.pill-time { font: 700 clamp(18px, 33cqh, 48px)/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: var(--green); white-space: nowrap; }
+@container (max-height: 46px) { .pill-name { -webkit-line-clamp: 1; } }
+.pill-fade {
+  flex: none;
+  width: clamp(26px, 34cqh, 52px); height: clamp(26px, 34cqh, 52px);
+  display: grid; place-items: center;
+  border: 1px solid rgba(255,255,255,.18); border-radius: 7px;
+  background: rgba(0,0,0,.3); color: #ffc24d;
+  cursor: pointer; padding: 0;
+}
+.pill-fade svg { width: 62%; height: 62%; fill: currentColor; }
+.pill-fade:hover { background: #3a2d12; border-color: #ffc24d; }
+.pill.ending .pill-time { color: var(--red); }
+.pill.fading { opacity: .55; }
+.pill.fading .pill-time { color: var(--amber); }
+.pill.cued { opacity: .7; }
+.pill-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); }
+.qchip {
+  --c: #3e63dd;
+  flex: none;
+  height: 30px; max-width: 160px;
+  padding: 0 9px 0 7px;
+  border-radius: 7px;
+  border: 1px dashed color-mix(in srgb, var(--c) 80%, #fff);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: rgba(255,255,255,.8);
+  font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer;
+}
+.qchip .arrow { color: var(--mute); margin-right: 4px; }
+.qchip:hover { border-style: solid; text-decoration: line-through; }
+
+.btn {
+  border: 1px solid var(--line); background: var(--panel2);
+  border-radius: 8px; padding: 8px 12px; min-height: 38px;
+  cursor: pointer; white-space: nowrap;
+}
+.btn:hover { border-color: #4a505b; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn:focus-visible, .tab:focus-visible, .tile:focus-visible, .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.small { min-height: 32px; padding: 5px 10px; font-size: 13px; }
+.btn.tiny { min-height: 26px; padding: 2px 8px; font-size: 12px; }
+.btn.danger { background: #3b1719; border-color: #6e2a2e; color: #ffb3b5; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.armed { background: var(--red); border-color: var(--red); color: #fff; }
+
+.master { display: flex; align-items: center; gap: 5px; color: var(--mute); font-size: 12px; white-space: nowrap; }
+.master svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.master input { width: 80px; accent-color: var(--accent); }
+.master output { width: 44px; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* ---- Espace de travail ---- */
+.workspace { flex: 1; min-height: 0; display: flex; position: relative; }
+.side {
+  flex: none;
+  background: var(--panel);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: none;
+  flex-direction: column;
+  -webkit-user-select: text; user-select: text;
+}
+.side.left { width: var(--left-w); border-right: 1px solid var(--line); }
+.side.right { width: var(--right-w); border-left: 1px solid var(--line); }
+body.left-open .side.left, body.right-open .side.right { display: flex; }
+.side-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; background: var(--panel); z-index: 2;
+}
+.side-head h2 { margin: 0; font-size: 15px; flex: 1; }
+.side-sec { padding: 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.side-sec h3 { margin: 0; font-size: 12px; color: var(--mute); font-weight: 650; text-transform: none; }
+.h-check label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
+.side-foot { display: flex; gap: 8px; padding: 12px; position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); margin-top: auto; }
+
+.set-list { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.set-item {
+  position: relative;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--mute);
+  cursor: pointer; text-align: left;
+}
+.set-item:hover { background: var(--panel2); }
+.set-item.over, .tab.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--ink); }
+.set-item.active { background: var(--panel2); border-color: #444a55; color: var(--ink); }
+.set-item .set-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-item .set-count { font-size: 12px; color: #6f7581; flex: none; }
+.set-item .set-dot { position: static; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: transparent; flex: none; }
+.set-item.live .set-dot { background: var(--green); }
+
+.ed-empty { padding: 20px 16px; color: var(--mute); }
+.ed-empty p { margin: 0 0 10px; }
+.ed-body[hidden] { display: none; }
+.ed-body { display: flex; flex-direction: column; flex: 1; }
+
+/* ---- Grille ---- */
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr));
+  gap: var(--gap);
+  padding: var(--gap);
+}
+.tile {
+  --c: #3e63dd;
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c) 30%, #17181c);
+  border: 2px solid color-mix(in srgb, var(--c) 55%, #17181c);
+  cursor: pointer;
+  touch-action: manipulation;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  padding: 26px 10px 22px;
+  text-align: center;
+  container-type: size;
+  transition: border-color .12s, transform .06s;
+}
+.tile:active { transform: scale(.985); }
+.tile .prog {
+  position: absolute; inset: 0;
+  background: var(--c);
+  opacity: .5;
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+.tile .wf { position: absolute; left: 0; right: 0; top: 18%; bottom: 14%; width: 100%; height: 68%; pointer-events: none; }
+.tile .key {
+  position: absolute; top: 6px; left: 8px;
+  font: 700 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 3px 6px; border-radius: 4px;
+  background: rgba(0,0,0,.4); color: rgba(255,255,255,.88);
+  z-index: 1;
+}
+.tile .flags { position: absolute; top: 7px; right: 34px; font-size: 12px; color: rgba(255,255,255,.78); z-index: 1; letter-spacing: .08em; }
+.tile .gear {
+  position: absolute; top: 3px; right: 3px; width: 28px; height: 28px;
+  border: 0; border-radius: 6px; background: rgba(0,0,0,.3); color: rgba(255,255,255,.75);
+  cursor: pointer; z-index: 2; opacity: 0; transition: opacity .12s;
+}
+.tile:hover .gear, body.editing .tile .gear, .tile.selected .gear { opacity: 1; }
+@media (hover: none) { .tile .gear { opacity: .8; } }
+.tile .name {
+  position: relative; z-index: 1;
+  font-weight: 700;
+  font-size: clamp(10px, min(15cqh, 13cqw), 20px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 18%, rgba(16,17,20,.55));
+  text-shadow: 0 1px 2px rgba(0,0,0,.5);
+}
+.tile .time {
+  position: absolute; bottom: 5px; right: 8px; z-index: 1;
+  font: 600 clamp(12px, 1.1vw, 16px)/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 4px; border-radius: 4px;
+  background: rgba(0,0,0,.35);
+  color: rgba(255,255,255,.88);
+}
+.tile .warn { position: absolute; bottom: 6px; left: 9px; z-index: 1; font-size: 11px; color: #ffd38a; }
+.tile.playing { border-color: #fff; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 70%, #fff), 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
+.tile.playing .time { color: #fff; font-weight: 800; }
+.tile.fading { border-color: var(--amber); }
+.tile.fading .prog { opacity: .3; }
+.tile.paused { border-style: dashed; border-color: #fff; }
+.tile.paused .time::before { content: "⏸ "; }
+.tile.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
+.tile.missing { opacity: .55; }
+.tile.loading .name { opacity: .6; }
+.tile.empty { background: transparent; border: 2px dashed var(--line); color: var(--mute); }
+.tile.empty:hover { border-color: #4a505b; }
+.tile.empty .key { background: transparent; color: #5c626d; }
+.empty-label { display: flex; flex-direction: column; align-items: center; font-size: 22px; opacity: .45; }
+.empty-label small { font-size: 11px; margin-top: 2px; }
+.tile.over { border-color: var(--accent); border-style: solid; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+body.editing .tile:not(.empty) { cursor: pointer; }
+body.editing .grid { outline: 2px dashed rgba(62,139,255,.35); outline-offset: -4px; border-radius: 12px; }
+
+/* Petites cartouches */
+.grid.dense { --gap: 5px; }
+.grid.xdense { --gap: 3px; }
+.tile .flags i { font-style: normal; margin-left: 3px; }
+@container (max-height: 90px) {
+  .tile .flags, .tile .warn { display: none; }
+  .tile .key { top: 3px; left: 4px; font-size: 10px; padding: 2px 4px; }
+  .tile .time { bottom: 3px; right: 4px; font-size: 10px; }
+  .tile .gear { width: 22px; height: 22px; top: 2px; right: 2px; }
+}
+@container (max-height: 60px) {
+  .tile .time, .tile .gear { display: none; }
+  .tile .name { -webkit-line-clamp: 1; padding: 0 3px; }
+}
+@container (max-width: 90px) {
+  .tile .flags { display: none; }
+  .tile .name { -webkit-line-clamp: 2; }
+}
+.grid.dense .tile { padding: 16px 4px 12px; border-radius: 7px; }
+
+/* ---- Barre d'état ---- */
+.status {
+  display: flex; gap: 16px; justify-content: space-between;
+  padding: 5px 12px; font-size: 12px; color: var(--mute);
+  border-top: 1px solid var(--line); background: var(--panel);
+}
+.status .hints { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#statusLeft.warn { color: #ffd38a; }
+
+/* ---- Champs ---- */
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+label.row, .row > span:first-child { color: var(--mute); }
+.row input[type=text], .row select {
+  flex: 1; min-width: 120px;
+  background: #0f1013; border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 10px; color: var(--ink); font-size: 16px;
+}
+.row input[type=number] {
+  width: 70px; background: #0f1013; border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 8px; font-size: 16px; color: var(--ink);
+}
+.row input[type=range] { flex: 1; min-width: 100px; accent-color: var(--accent); }
+.row output { width: 62px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-size: 13px; }
+.row.slider { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 62px; gap: 8px; }
+.row.checks, .row.pair { gap: 16px; }
+.row.checks label, .row.pair label, .row.check { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.row.check { flex-wrap: nowrap; align-items: flex-start; }
+.row.check input { flex: none; margin-top: 1px; }
+.tile .key:empty { display: none; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.row.file { justify-content: space-between; flex-wrap: nowrap; }
+.filename { color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch { width: 26px; height: 26px; border-radius: 7px; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.swatch.sel { border-color: #fff; }
+.hint { margin: 0; font-size: 12px; color: var(--mute); }
+.hint.bad { color: #ffb3b5; }
+
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { flex: 1; border: 0; background: transparent; padding: 7px; cursor: pointer; color: var(--mute); }
+.seg button.on { background: var(--accent); color: #fff; }
+.wave { position: relative; height: 120px; border-radius: 8px; overflow: hidden; background: #0b0c0e; border: 1px solid var(--line); touch-action: none; }
+.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.wave.trim canvas { cursor: ew-resize; }
+.wave-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.zoom { display: flex; gap: 4px; }
+.trim { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--mute); }
+.trim b { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+.trim .btn { margin-left: auto; }
+.sel-tools { display: flex; flex-direction: column; gap: 8px; }
+.sel-tools[hidden] { display: none; }
+.sel-info { margin: 0; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.btn-grid .btn:first-child { grid-column: 1 / -1; }
+.meter-row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 62px; gap: 8px; }
+.meter { height: 10px; border-radius: 5px; background: #0b0c0e; border: 1px solid var(--line); overflow: hidden; direction: rtl; }
+.meter i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .05s linear; }
+#compBody.off { opacity: .45; }
+
+/* Onglets du panneau de réglages */
+.ed-tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 12px; gap: 4px; position: sticky; top: 49px; background: var(--panel); z-index: 1; }
+.ed-tabs button {
+  flex: 1; padding: 10px 6px; border: 0; background: transparent; color: var(--mute);
+  border-bottom: 2px solid transparent; cursor: pointer; font-weight: 600;
+}
+.ed-tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+.ed-tabs button.has::after { content: " ≡"; color: var(--amber); }
+[data-pane][hidden] { display: none; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field .lbl { color: var(--mute); }
+#modeRow.off { opacity: .4; pointer-events: none; }
+.sub { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-left: 2px solid var(--line); margin-left: 2px; }
+.sub[hidden] { display: none; }
+.notes {
+  width: 100%; min-height: 220px; resize: vertical;
+  background: #0f1013; border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px; color: var(--ink); font: 15px/1.5 inherit; font-family: inherit;
+}
+.hint.pad { padding: 0 14px 10px; }
+[hidden] { display: none !important; }
+.outs { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr); gap: 10px 12px; align-items: center; }
+.o-lbl { color: var(--mute); }
+.outs select {
+  width: 100%; min-width: 0;
+  background: #0f1013; border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 10px; color: var(--ink); font-size: 15px;
+  text-overflow: ellipsis;
+}
+.outs select:disabled { opacity: .6; }
+.o-sel { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.o-sel select { flex: 1; }
+.o-sel .btn { flex: none; }
+.o-vol { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.o-vol input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.o-vol output { width: 62px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+@media (max-width: 560px) { .outs { grid-template-columns: minmax(0, 1fr); gap: 4px; } .outs select, .o-vol { margin-bottom: 8px; } }
+
+/* Déplacement des cartouches */
+.tile:not(.empty) { touch-action: none; }
+.tile.drag-src { opacity: .35; }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+.drag-ghost {
+  position: fixed; left: 0; top: 0; z-index: 50;
+  pointer-events: none; opacity: .92;
+  box-shadow: 0 18px 40px rgba(0,0,0,.55);
+  transition: none;
+}
+.drag-ghost.copy::after {
+  content: "＋ copie"; position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+  background: var(--accent); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 6px; z-index: 3;
+}
+
+/* ---- Dialogue préférences ---- */
+.dlg {
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); color: var(--ink); padding: 0;
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+  box-shadow: 0 20px 60px rgba(0,0,0,.6);
+}
+.dlg::backdrop { background: rgba(0,0,0,.55); }
+.dlg-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; -webkit-user-select: text; user-select: text; }
+.dlg header { display: flex; align-items: center; gap: 8px; }
+.dlg h2 { margin: 0; font-size: 18px; flex: 1; }
+.dlg h3 { margin: 6px 0 0; font-size: 14px; color: var(--mute); font-weight: 600; }
+.x { border: 0; background: transparent; font-size: 16px; cursor: pointer; color: var(--mute); width: 32px; height: 32px; border-radius: 8px; flex: none; }
+.x:hover { background: var(--panel2); }
+.keys { margin: 0; padding-left: 18px; color: var(--mute); font-size: 13px; display: grid; gap: 6px; }
+.keys kbd { margin-left: 0; color: var(--ink); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 20px);
+  background: #000; color: #fff; border: 1px solid var(--line);
+  padding: 10px 16px; border-radius: 10px;
+  opacity: 0; pointer-events: none; transition: .2s; z-index: 30; max-width: 90vw;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 1250px) {
+  .master input { width: 60px; }
+}
+/* Écrans étroits : les panneaux passent par-dessus la grille */
+@media (max-width: 980px) {
+  .side { position: absolute; top: 0; bottom: 0; z-index: 20; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+  .side.left { left: 0; }
+  .side.right { right: 0; width: min(var(--right-w), 100vw); }
+  .status .hints { display: none; }
+  .master { display: none; }
+  .top { flex-wrap: wrap; }
+  .onair { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 600px) {
+  :root { --gap: 6px; }
+  .tile { padding: 22px 6px 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile, .toast, .meter i { transition: none; }
+}
+
+/* ---- Onglet Écoute ---- */
+.listen-head { display: flex; align-items: center; gap: 10px; }
+.listen-head .seg { flex: 1; }
+.ibtn.play { color: var(--green); }
+.ibtn.play.on { background: var(--green); border-color: var(--green); color: #0b0c0e; }
+.wave.lswave { height: 104px; }
+.wave.lswave canvas { cursor: pointer; }
+.ls-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+#edPreview.air { background: #1f6b3a; border-color: #2f8f52; }
+.btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Boutons-icônes de comportement */
+.icon-group { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; align-self: flex-start; }
+.tgl {
+  width: 48px; height: 42px;
+  display: grid; place-items: center;
+  border: 0; border-right: 1px solid var(--line);
+  background: var(--panel2); color: var(--mute);
+  cursor: pointer; padding: 0;
+}
+.tgl:last-child { border-right: 0; }
+.tgl svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tgl svg .fill { fill: currentColor; stroke: none; }
+.tgl:hover { color: var(--ink); }
+.tgl.on { background: var(--accent); color: #fff; }
+.tgl:disabled { opacity: .35; cursor: default; }
+.tgl:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="tb">
+    <button id="leftToggle" class="ibtn" title="Afficher / masquer la liste des sets (panneau de gauche)" aria-label="Liste des sets">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+    <nav id="tabs" class="tabs" aria-label="Sets"></nav>
+  </div>
+
+  <section id="onair" class="onair" aria-label="En cours" title="Glissez une cartouche ici pour la mettre en file d'attente après le dernier son lancé, ou sur une pastille pour l'enchaîner après ce son">
+    <span class="onair-label">En cours</span>
+    <div id="pills" class="pills"></div>
+  </section>
+
+  <div class="tb">
+    <label class="master" title="Volume général de l'antenne (double-clic : 0 dB)">
+      <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+      <input type="range" id="masterVol" min="-40" max="6" step="0.5" value="0" aria-label="Volume général">
+      <output id="masterOut">0 dB</output>
+    </label>
+    <button id="fadeAllBtn" class="ibtn warn" title="Fondu de sortie de tous les sons (Échap) — durée réglable dans les préférences" aria-label="Fondu de tous les sons">
+      <svg viewBox="0 0 24 24"><path class="fill" d="M3 5 21 18v1H3z"/></svg>
+    </button>
+    <button id="stopAllBtn" class="ibtn danger" title="Arrêt immédiat de tous les sons, sans fondu (Maj + Échap)" aria-label="Arrêt immédiat">
+      <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+    </button>
+    <span class="tb-sep"></span>
+    <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
+      <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+    </button>
+    <button id="rightToggle" class="ibtn" title="Afficher / masquer les réglages du son (panneau de droite)" aria-label="Réglages du son">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+    </button>
+    <button id="menuBtn" class="ibtn" title="Préférences : sorties audio, sauvegarde, raccourcis" aria-label="Préférences">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+    </button>
+  </div>
+  <div id="topGrip" class="top-grip" title="Glisser pour agrandir la zone « En cours » (double-clic : grand / petit)" aria-label="Redimensionner la zone En cours"><span></span></div>
+</header>
+
+<div class="workspace">
+  <!-- Panneau gauche : sets -->
+  <aside id="left" class="side left" aria-label="Sets">
+    <div class="side-head">
+      <h2>Sets</h2>
+      <button id="addSet" class="btn small">＋ Nouveau</button>
+      <button class="x side-close" data-close="left" title="Masquer">✕</button>
+    </div>
+    <ul id="setList" class="set-list"></ul>
+    <p class="hint pad">Glissez une cartouche sur un set pour l'y envoyer (⌥ pour la copier).</p>
+    <section class="side-sec">
+      <h3>Set affiché</h3>
+      <label class="row">Nom <input id="setName" type="text" autocomplete="off"></label>
+      <div class="row pair">
+        <label>Colonnes <input id="setCols" type="number" min="1" max="16"></label>
+        <label>Lignes <input id="setRows" type="number" min="1" max="16"></label>
+      </div>
+      <p class="hint" id="setHint"></p>
+      <div class="row">
+        <button type="button" id="setFit" class="btn small" title="Grille la plus compacte qui garde tous les sons">Ajuster au contenu</button>
+        <button type="button" id="setDup" class="btn small">Dupliquer</button>
+        <button type="button" id="setDelete" class="btn small danger">Supprimer le set</button>
+      </div>
+    </section>
+  </aside>
+
+  <main id="grid" class="grid"></main>
+
+  <!-- Panneau droit : réglages du son -->
+  <aside id="right" class="side right" aria-label="Réglages du son">
+    <div class="side-head">
+      <h2>Réglages du son</h2>
+      <button class="x side-close" data-close="right" title="Masquer">✕</button>
+    </div>
+    <div id="edEmpty" class="ed-empty">
+      <p>Sélectionnez une cartouche avec <b>✎</b>, un <b>clic droit</b>, ou en mode <b>Édition</b>.</p>
+      <p class="hint">Les raccourcis clavier restent actifs pendant les réglages.</p>
+    </div>
+    <div id="edBody" class="ed-body" hidden>
+      <section class="side-sec">
+        <label class="row">Nom <input id="edName" type="text" autocomplete="off"></label>
+        <div class="swatches" id="edColors"></div>
+        <div class="row file"><span id="edFile" class="filename"></span><button type="button" id="edReplace" class="btn small">Remplacer…</button></div>
+        <label class="row">Raccourci <input id="edKey" type="text" readonly placeholder="Cliquez puis appuyez sur une touche"></label>
+        <p class="hint" id="edKeyMsg"></p>
+      </section>
+
+      <div class="ed-tabs" role="tablist">
+        <button type="button" data-tab="play" role="tab">Écoute</button>
+        <button type="button" data-tab="edit" role="tab">Édition</button>
+        <button type="button" data-tab="notes" role="tab" id="notesTab">Notes</button>
+      </div>
+
+      <!-- Onglet Lecture -->
+      <div data-pane="play">
+        <section class="side-sec">
+          <div class="listen-head">
+            <div class="seg" id="lsTarget" role="group" aria-label="Sortie d'écoute">
+              <button type="button" data-v="cue" title="Écouter sur la sortie de pré-écoute (casque), sans rien envoyer à l'antenne">Pré-écoute</button>
+              <button type="button" data-v="air" title="Lancer à l'antenne, comme un appui sur la cartouche">Antenne</button>
+            </div>
+            <button type="button" id="lsPlay" class="ibtn play" title="Lire depuis le curseur / arrêter" aria-label="Lire ou arrêter">
+              <svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>
+            </button>
+          </div>
+          <div class="wave lswave"><canvas id="lsWave"></canvas></div>
+          <div class="ls-foot"><span id="lsCur"></span><span id="lsRem"></span></div>
+          <p class="hint">Cliquez sur la forme d'onde pour placer le curseur, avant ou pendant la lecture. La forme d'onde montre le niveau après volume et normalisation (en rouge : au-delà de 0 dBFS).</p>
+        </section>
+        <section class="side-sec">
+          <label class="row">Volume <input id="edVol" type="range" min="-30" max="10" step="0.5"><output id="edVolOut"></output></label>
+          <div class="row">
+            <button type="button" id="edNorm" class="btn small" title="Normaliser : ajuste le gain pour que la crête du son atteigne −1 dBFS, sans modifier le fichier. Cliquer de nouveau pour retirer la normalisation.">Normaliser</button>
+            <span class="hint" id="normInfo"></span>
+          </div>
+        </section>
+        <section class="side-sec">
+          <h3>Comportement</h3>
+          <div class="icon-group" role="group" aria-label="Comportement">
+            <button type="button" class="tgl" id="tgHold" aria-label="Maintien" title="Maintien (hold) : le son joue tant que la touche ou le clic reste enfoncé, et s'arrête au relâchement.">
+              <svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 18h14"/><path d="M7 21h10"/></svg>
+            </button>
+            <button type="button" class="tgl" id="tgSolo" aria-label="Solo" title="Solo : lancer ce son coupe les autres sons en cours.">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="fill" cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button type="button" class="tgl" id="tgLoop" aria-label="Boucle" title="Boucle : le son repart au point de début jusqu'à ce qu'on l'arrête.">
+              <svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v3a3 3 0 0 1-3 3H4"/></svg>
+            </button>
+            <button type="button" class="tgl" id="tgPause" aria-label="Pausable" title="Pausable : un nouvel appui pendant la lecture met le son en pause ; l'appui suivant le reprend là où il en était. Désactivé : un nouvel appui arrête le son.">
+              <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg>
+            </button>
+          </div>
+          <div class="field">
+            <span class="lbl">Arrêt du son</span>
+            <div class="seg" id="edStop">
+              <button type="button" data-v="fade" title="Le son s'éteint en fondu">Fondu</button>
+              <button type="button" data-v="cut" title="Le son s'arrête net">Coupure nette</button>
+            </div>
+          </div>
+          <div id="fadeOpts" class="sub">
+            <label class="row">Durée du fondu <input id="edFadeOut" type="number" min="0" max="30" step="0.1"> s</label>
+            <label class="row check"><input type="checkbox" id="edFadeAtEnd"> Fondu aussi à la fin naturelle du son</label>
+          </div>
+          <label class="row">Fondu d'entrée <input id="edFadeIn" type="number" min="0" max="30" step="0.1"> s</label>
+        </section>
+        <section class="side-sec">
+          <h3 class="h-check"><label><input type="checkbox" id="cOn"> Compression</label></h3>
+          <div id="compBody">
+            <label class="row">Préréglage
+              <select id="cPreset">
+                <option value="">Personnalisé</option>
+                <option value="light">Légère</option>
+                <option value="voice">Voix</option>
+                <option value="radio">Radio (dense)</option>
+                <option value="strong">Forte</option>
+              </select>
+            </label>
+            <label class="row slider">Seuil <input id="cThr" type="range" min="-60" max="0" step="1"><output id="cThrOut"></output></label>
+            <label class="row slider">Ratio <input id="cRatio" type="range" min="1" max="20" step="0.5"><output id="cRatioOut"></output></label>
+            <label class="row slider">Attaque <input id="cAtt" type="range" min="0" max="200" step="1"><output id="cAttOut"></output></label>
+            <label class="row slider">Relâchement <input id="cRel" type="range" min="10" max="1000" step="10"><output id="cRelOut"></output></label>
+            <label class="row slider">Compensation <input id="cMake" type="range" min="0" max="24" step="0.5"><output id="cMakeOut"></output></label>
+            <div class="row meter-row"><span>Réduction</span><div class="meter"><i id="cMeter"></i></div><output id="cRedOut">—</output></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Onglet Édition -->
+      <div data-pane="edit" hidden>
+        <section class="side-sec">
+          <div class="seg tools" role="group" aria-label="Outil">
+            <button type="button" data-tool="trim" class="on">Début / fin</button>
+            <button type="button" data-tool="select">Sélection</button>
+          </div>
+          <div class="wave"><canvas id="edWave"></canvas></div>
+          <div class="wave-foot">
+            <span id="edViewFrom"></span>
+            <span class="zoom">
+              <button type="button" id="zoomOut" class="btn tiny" title="Dézoomer">−</button>
+              <button type="button" id="zoomAll" class="btn tiny" title="Tout afficher">Tout</button>
+              <button type="button" id="zoomIn" class="btn tiny" title="Zoomer (sur la sélection s'il y en a une)">＋</button>
+            </span>
+            <span id="edViewTo"></span>
+          </div>
+          <p class="hint" id="toolHint"></p>
+          <div class="trim">
+            <span>Début <b id="edStart"></b></span>
+            <span>Durée <b id="edLen"></b></span>
+            <span>Fin <b id="edEnd"></b></span>
+            <button type="button" id="edTrimReset" class="btn tiny">Tout le son</button>
+          </div>
+          <div id="selTools" class="sel-tools">
+            <p class="sel-info" id="selInfo">Aucune sélection</p>
+            <div class="btn-grid">
+              <button type="button" class="btn small" data-op="play">▶ Pré-écouter la sélection</button>
+              <button type="button" class="btn small" data-op="cut" title="Retire la sélection et recolle le reste">✂ Couper</button>
+              <button type="button" class="btn small" data-op="keep" title="Ne garde que la sélection">Garder seulement</button>
+              <button type="button" class="btn small" data-op="silence">Silence</button>
+              <button type="button" class="btn small" data-op="down">Volume −3 dB</button>
+              <button type="button" class="btn small" data-op="up">Volume +3 dB</button>
+              <button type="button" class="btn small" data-op="fadein">Fondu entrant</button>
+              <button type="button" class="btn small" data-op="fadeout">Fondu sortant</button>
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" id="edUndo" class="btn small">↶ Annuler</button>
+            <button type="button" id="edOrig" class="btn small">Revenir à l'original</button>
+            <span class="hint" id="histInfo"></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Onglet Notes -->
+      <div data-pane="notes" hidden>
+        <section class="side-sec">
+          <textarea id="edNotes" class="notes" rows="12" placeholder="Notes sur ce son : désannonce, durée de l'intro, consignes, crédits…"></textarea>
+          <p class="hint">Les notes s'affichent au survol de la cartouche (≡).</p>
+        </section>
+      </div>
+
+      <footer class="side-foot">
+        <button type="button" id="edDelete" class="btn danger">Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="edPreview" class="btn primary" title="Lire depuis le curseur, sur la sortie choisie dans l'onglet Écoute">▶ Pré-écouter</button>
+      </footer>
+    </div>
+  </aside>
+</div>
+
+<footer class="status">
+  <span id="statusLeft"></span>
+  <span class="hints">Glisser : déplacer (⌥ copier) · sur « En cours » : mettre en file · Échap fondu · ⇧Échap stop · ← → sets · clic droit : régler</span>
+</footer>
+
+<!-- Préférences -->
+<dialog id="menuDlg" class="dlg">
+  <form method="dialog" class="dlg-body">
+    <header><h2>Préférences</h2><button value="close" class="x" title="Fermer">✕</button></header>
+    <label class="row">Durée du fondu général (Échap) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
+    <h3>Sorties audio</h3>
+    <div class="outs">
+      <label class="o-lbl" for="outSel">Antenne (cartouchier)</label>
+      <div class="o-sel"><select id="outSel"></select><button type="button" id="outPick" class="btn small" hidden title="Ouvrir la fenêtre de choix de la sortie du navigateur">Choisir…</button></div>
+      <label class="o-lbl" for="cueSel">Pré-écoute (réglages et édition)</label>
+      <div class="o-sel"><select id="cueSel"></select><button type="button" id="cuePick" class="btn small" hidden title="Ouvrir la fenêtre de choix de la sortie du navigateur">Choisir…</button></div>
+      <label class="o-lbl" for="cueVol">Volume de pré-écoute</label>
+      <div class="o-vol"><input id="cueVol" type="range" min="-40" max="6" step="0.5"><output id="cueVolOut"></output></div>
+    </div>
+    <div class="row" id="permRow"><button type="button" id="outPerm" class="btn small">Afficher les noms des cartes son</button></div>
+    <p class="hint" id="outHint"></p>
+    <h3>Sauvegarde</h3>
+    <div class="row">
+      <button type="button" id="exportBtn" class="btn">Exporter tout</button>
+      <button type="button" id="importBtn" class="btn">Importer…</button>
+    </div>
+    <p class="hint">La sauvegarde (.json) contient tous les sets, les sons et les notes. L'import remplace le contenu actuel.</p>
+    <h3>Raccourcis et gestes</h3>
+    <ul class="keys">
+      <li><kbd>A</kbd> <kbd>Z</kbd> <kbd>E</kbd> … lancent les sons, dans l'ordre du clavier AZERTY</li>
+      <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
+      <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
+      <li>Glisser une cartouche : la déplacer · avec <kbd>⌥</kbd> : la copier · sur un set : l'y envoyer</li>
+      <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
+      <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
+      <li>Clic droit ou ✎ : régler · mode Édition : un clic ouvre les réglages</li>
+    </ul>
+    <p class="hint" id="storageHint"></p>
+  </form>
+</dialog>
+
+<input type="file" id="filePick" accept="audio/*,.mp3,.wav,.aif,.aiff,.m4a,.aac,.ogg,.flac" multiple hidden>
+<input type="file" id="importPick" accept=".json,application/json" hidden>
+<div id="toast" class="toast" role="status"></div>
+
+<script>window.__INLINE__=true;</script>
+<script>
+/* Cartouchier — lanceur de sons en direct (dans l'esprit de Farrago) */
+'use strict';
+{
+// ---------- Utilitaires ----------
+const KEYS = 'azertyuiopqsdfghjklmwxcvbn'.split('');
+const COLORS = ['#e5484d', '#f76b15', '#f5b400', '#46a758', '#12a594', '#0090ff',
+  '#3e63dd', '#8e4ec6', '#d6409f', '#a07553', '#6f737d', '#3a3d44'];
+const ROW_COLORS = [5, 3, 1, 7, 4, 8];
+const COMP_PRESETS = {
+  light:  { threshold: -18, ratio: 2,   attack: 20, release: 250, knee: 6, makeup: 3 },
+  voice:  { threshold: -24, ratio: 3,   attack: 5,  release: 200, knee: 6, makeup: 6 },
+  radio:  { threshold: -28, ratio: 5,   attack: 3,  release: 150, knee: 4, makeup: 10 },
+  strong: { threshold: -34, ratio: 10,  attack: 2,  release: 120, knee: 2, makeup: 14 },
+};
+const $ = (s, r = document) => r.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const dbToGain = db => (db <= -60 ? 0 : Math.pow(10, db / 20));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const stripExt = n => String(n || '').replace(/\.[^.]+$/, '');
+function fmt(t, tenths) {
+  if (!isFinite(t) || t < 0) t = 0;
+  if (tenths && t < 10) return t.toFixed(1);
+  const m = Math.floor(t / 60), s = Math.floor(t % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
+function fmtPrecise(t) {
+  if (!isFinite(t) || t < 0) t = 0;
+  const m = Math.floor(t / 60);
+  return m + ':' + (t % 60).toFixed(2).padStart(5, '0');
+}
+const fmtDb = db => (db > 0 ? '+' : '') + Number(db).toFixed(1) + ' dB';
+const keyLabel = k => (!k ? '' : k === ' ' ? 'Espace' : k.toUpperCase());
+let toastT;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('show'), 2600);
+}
+// Bouton à double appui (remplace confirm())
+function armed(btn, label, fn) {
+  const orig = btn.textContent;
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('armed')) { btn.classList.remove('armed'); btn.textContent = orig; fn(); return; }
+    btn.classList.add('armed'); btn.textContent = label;
+    setTimeout(() => { btn.classList.remove('armed'); btn.textContent = orig; }, 3000);
+  });
+}
+
+// ---------- Stockage (IndexedDB) ----------
+const DB = (() => {
+  let dbp = null;
+  function open() {
+    if (!dbp) dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('cartouchier', 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore('files'); r.result.createObjectStore('kv'); };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function tx(store, mode, fn) {
+    const d = await open();
+    return new Promise((res, rej) => {
+      const t = d.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => res(req && req.result);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  }
+  return {
+    get: (st, k) => tx(st, 'readonly', s => s.get(k)),
+    put: (st, k, v) => tx(st, 'readwrite', s => s.put(v, k)),
+    del: (st, k) => tx(st, 'readwrite', s => s.delete(k)),
+    keys: st => tx(st, 'readonly', s => s.getAllKeys()),
+    clear: st => tx(st, 'readwrite', s => s.clear()),
+  };
+})();
+let persist = true;
+
+// ---------- État ----------
+function newSet(name) { return { id: uid(), name, cols: 6, rows: 4, tiles: [] }; }
+function defaultComp() { return Object.assign({ on: false, preset: 'voice' }, COMP_PRESETS.voice); }
+function newTile(slot, cols) {
+  const row = Math.floor(slot / (cols || 6));
+  return {
+    id: uid(), name: '', color: COLORS[ROW_COLORS[row % ROW_COLORS.length]],
+    fileId: null, fileName: '', duration: 0, history: [], notes: '',
+    volDb: 0, normDb: 0, loop: false, solo: false, hold: false, mode: 'toggle',
+    stopMode: 'cut', fadeIn: 0, fadeOut: 1.5, fadeAtEnd: false,
+    trimStart: 0, trimEnd: 0, key: KEYS[slot] || '',
+    comp: defaultComp(),
+  };
+}
+const MAX_COLS = 16, MAX_ROWS = 16;
+let state = {
+  sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2,
+  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' },
+};
+function normalize(s) {
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, outputId: '', cueOutputId: '' }, s);
+  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
+  out.sets = (s.sets || []).map(set => {
+    const ns = Object.assign(newSet(set.name || 'Set'), set);
+    ns.tiles = (set.tiles || []).map((t, i) => {
+      if (!t) return null;
+      const nt = Object.assign(newTile(i, ns.cols), t);
+      nt.comp = Object.assign(defaultComp(), t.comp || {});
+      nt.history = Array.isArray(t.history) ? t.history : [];
+      if (!t.stopMode) {            // anciennes sauvegardes
+        nt.stopMode = t.fadeOut > 0 ? 'fade' : 'cut';
+        if (!(t.fadeOut > 0)) nt.fadeOut = 1.5;
+      }
+      return nt;
+    });
+    return ns;
+  });
+  if (!out.sets.length) out.sets = [newSet('Set 1')];
+  out.current = clamp(out.current | 0, 0, out.sets.length - 1);
+  return out;
+}
+let saveT;
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    if (!persist) return;
+    try { await DB.put('kv', 'state', JSON.parse(JSON.stringify(state))); }
+    catch (e) { console.warn(e); }
+  }, 250);
+}
+const curSet = () => state.sets[state.current];
+const cellCount = s => s.cols * s.rows;
+function findTile(id) {
+  for (const s of state.sets) {
+    const i = s.tiles.findIndex(t => t && t.id === id);
+    if (i >= 0) return { set: s, slot: i, tile: s.tiles[i] };
+  }
+  return null;
+}
+const tileById = id => { const f = findTile(id); return f ? f.tile : null; };
+const slotOf = id => curSet().tiles.findIndex(t => t && t.id === id);
+const tileEnd = t => (t.trimEnd > 0 ? t.trimEnd : t.duration);
+const tileLen = t => Math.max(0, tileEnd(t) - (t.trimStart || 0));
+const tileName = t => (t ? t.name || stripExt(t.fileName) || 'Sans titre' : '');
+const stopFade = t => (t && t.stopMode === 'fade' ? (t.fadeOut || 0) : 0);
+
+// Agrandit la grille d'un set pour qu'elle contienne au moins `needed` cases
+function growSet(s, needed) {
+  let grown = false;
+  while (cellCount(s) < needed && (s.cols < MAX_COLS || s.rows < MAX_ROWS)) {
+    if ((s.rows < s.cols * 0.75 && s.rows < MAX_ROWS) || s.cols >= MAX_COLS) s.rows++;
+    else s.cols++;
+    grown = true;
+  }
+  return grown;
+}
+
+// ---------- Fichiers ----------
+const memFiles = new Map();
+async function putFile(rec) {
+  const id = uid();
+  if (persist) {
+    try { await DB.put('files', id, rec); return id; }
+    catch (e) { console.warn(e); persist = false; updateStatus(); }
+  }
+  memFiles.set(id, rec);
+  return id;
+}
+async function getFile(id) {
+  if (memFiles.has(id)) return memFiles.get(id);
+  if (persist) return DB.get('files', id);
+  return null;
+}
+function usedFileIds() {
+  const s = new Set();
+  for (const set of state.sets) for (const t of set.tiles) {
+    if (!t) continue;
+    if (t.fileId) s.add(t.fileId);
+    for (const h of t.history || []) s.add(h);
+  }
+  return s;
+}
+async function gcFiles() {
+  const used = usedFileIds();
+  for (const id of [...memFiles.keys()]) if (!used.has(id)) memFiles.delete(id);
+  for (const id of [...buffers.keys()]) if (!used.has(id)) buffers.delete(id);
+  if (persist) {
+    try { for (const k of await DB.keys('files')) if (!used.has(k)) await DB.del('files', k); }
+    catch (e) { /* rien */ }
+  }
+}
+let persistAsked = false;
+function requestPersist() {
+  if (persistAsked) return;
+  persistAsked = true;
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* rien */ }
+}
+
+// ---------- Moteur audio ----------
+// Deux contextes audio : l'antenne (cartouchier) et la pré-écoute (réglages / édition),
+// chacun pouvant sortir sur une carte son différente.
+let ctx = null, master = null, cueCtx = null, cueMaster = null;
+function initAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC({ latencyHint: 'interactive' });
+  master = ctx.createGain();
+  master.gain.value = dbToGain(state.masterDb);
+  master.connect(ctx.destination);
+  try {
+    cueCtx = new AC({ latencyHint: 'interactive' });
+    cueMaster = cueCtx.createGain();
+    cueMaster.gain.value = dbToGain(state.cueDb);
+    cueMaster.connect(cueCtx.destination);
+  } catch (e) { cueCtx = ctx; cueMaster = master; }
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* rien */ }
+  outs.outputId = { ctx, node: master, name: 'antenne' };
+  outs.cueOutputId = cueCtx !== ctx ? { ctx: cueCtx, node: cueMaster, name: 'pré-écoute' } : null;
+  applyOutput(true);
+}
+function wake() {
+  for (const c of [ctx, cueCtx]) if (c && c.state !== 'running') c.resume().catch(() => {});
+  for (const o of Object.values(outs)) if (o && o.routed && o.el.paused) o.el.play().catch(() => {});
+}
+
+// ---------- Choix des cartes son ----------
+// Chrome / Edge : AudioContext.setSinkId (direct, sans latence ajoutée).
+// Firefox : pas de setSinkId sur l'AudioContext ; on passe par un élément <audio>
+// (MediaStream) qui, lui, accepte setSinkId. La carte se choisit avec la fenêtre
+// de Firefox (navigator.mediaDevices.selectAudioOutput).
+const SINK_CTX = !!(window.AudioContext && typeof AudioContext.prototype.setSinkId === 'function');
+const SINK_EL = typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.setSinkId === 'function';
+const CAN_SINK = SINK_CTX || SINK_EL;
+const CAN_PICK = !!(navigator.mediaDevices && typeof navigator.mediaDevices.selectAudioOutput === 'function');
+const outs = {};
+const sinkBlocked = new Set();
+let knownOutputs = [];   // dernière liste complète des cartes son
+function routeDirect(o) {
+  if (!o.routed) return;
+  try { o.node.disconnect(); } catch (e) { /* rien */ }
+  o.node.connect(o.ctx.destination);
+  o.routed = false;
+  try { o.el.pause(); } catch (e) { /* rien */ }
+}
+function routeElement(o) {
+  if (o.routed) return;
+  try { o.node.disconnect(); } catch (e) { /* rien */ }
+  o.node.connect(o.msd);
+  o.routed = true;
+  o.el.play().catch(() => {});
+}
+async function setSink(field, silent) {
+  const o = outs[field];
+  if (!o || !CAN_SINK) return;
+  const id = state[field] || '';
+  try {
+    if (SINK_CTX) await o.ctx.setSinkId(id);
+    else if (!id) routeDirect(o);
+    else {
+      if (!o.el) {
+        o.msd = o.ctx.createMediaStreamDestination();
+        o.el = new Audio();
+        o.el.srcObject = o.msd.stream;
+      }
+      await o.el.setSinkId(id);
+      routeElement(o);
+    }
+    sinkBlocked.delete(field);
+  } catch (e) {
+    console.warn(e);
+    if (!SINK_CTX) routeDirect(o);
+    if (id) {
+      // Carte non autorisée (nouvelle session, page ouverte en fichier local…) ou débranchée :
+      // on garde le choix, le son part en attendant sur la sortie par défaut.
+      sinkBlocked.add(field);
+      if (!silent) toast(`Sortie ${o.name} indisponible : ${CAN_PICK ? 'cliquez « Choisir… »' : 'cliquez « Afficher les noms des cartes son »'} pour la réautoriser`);
+    }
+  }
+  updateStatus();
+  if (menuDlg.open) fillOutputs();
+}
+function applyOutput(silent) {
+  setSink('outputId', silent);
+  setSink('cueOutputId', silent);
+}
+function decode(ab) {
+  const copy = ab.slice(0);
+  return new Promise((res, rej) => {
+    const r = ctx.decodeAudioData(copy, res, rej);
+    if (r && r.then) r.then(res, rej);
+  });
+}
+const buffers = new Map(), loading = new Map(), failed = new Set();
+function loadBuffer(fileId) {
+  if (buffers.has(fileId)) return Promise.resolve(buffers.get(fileId));
+  if (loading.has(fileId)) return loading.get(fileId);
+  const p = (async () => {
+    const rec = await getFile(fileId);
+    if (!rec) throw new Error('Fichier manquant');
+    const buf = await decode(rec.data);
+    buffers.set(fileId, buf);
+    return buf;
+  })();
+  loading.set(fileId, p);
+  p.then(() => { loading.delete(fileId); failed.delete(fileId); refreshFile(fileId); },
+    () => { loading.delete(fileId); failed.add(fileId); refreshFile(fileId); });
+  return p;
+}
+function refreshFile(fileId) {
+  curSet().tiles.forEach((t, i) => { if (t && t.fileId === fileId) renderTile(i); });
+  const t = edTile();
+  if (t && t.fileId === fileId) fillEditor();
+}
+
+const voices = new Map();   // tileId -> voix à l'antenne
+const fading = new Set();   // voix en train de s'éteindre
+const paused = new Map();   // tileId -> position (s)
+const pausedQueues = new Map(); // tileId -> file d'attente conservée pendant la pause
+let preview = null;         // pré-écoute depuis le panneau de réglages
+
+// Chaîne : source -> fondu -> [compresseur -> compensation] -> volume -> sortie
+function makeChain(t, c, dest) {
+  const n = { ctx: c, fade: c.createGain(), vol: c.createGain(), comp: null, makeup: null };
+  n.vol.gain.value = dbToGain((t.volDb || 0) + (t.normDb || 0));
+  n.vol.connect(dest);
+  wireChain(n, t);
+  return n;
+}
+function wireChain(n, t) {
+  try { n.fade.disconnect(); } catch (e) { /* rien */ }
+  if (n.comp) { try { n.comp.disconnect(); n.makeup.disconnect(); } catch (e) { /* rien */ } }
+  if (t.comp && t.comp.on) {
+    if (!n.comp) { n.comp = n.ctx.createDynamicsCompressor(); n.makeup = n.ctx.createGain(); }
+    setCompParams(n, t, true);
+    n.fade.connect(n.comp); n.comp.connect(n.makeup); n.makeup.connect(n.vol);
+  } else {
+    n.fade.connect(n.vol);
+  }
+}
+function setCompParams(n, t, now) {
+  if (!n.comp) return;
+  const c = t.comp, at = n.ctx.currentTime;
+  const set = (p, v) => (now ? p.setValueAtTime(v, at) : p.setTargetAtTime(v, at, 0.02));
+  set(n.comp.threshold, c.threshold);
+  set(n.comp.knee, c.knee);
+  set(n.comp.ratio, c.ratio);
+  set(n.comp.attack, c.attack / 1000);
+  set(n.comp.release, c.release / 1000);
+  set(n.makeup.gain, dbToGain(c.makeup));
+}
+function chainsOf(id) {
+  const out = [];
+  const v = voices.get(id);
+  if (v) out.push(v);
+  if (preview && preview.tileId === id) out.push(preview);
+  return out;
+}
+function disconnectChain(n) {
+  try { n.src.disconnect(); n.fade.disconnect(); n.vol.disconnect(); if (n.comp) { n.comp.disconnect(); n.makeup.disconnect(); } } catch (e) { /* rien */ }
+}
+function activeVoice(id) {
+  const v = voices.get(id);
+  if (v) return v;
+  let f = null;
+  for (const x of fading) if (x.tileId === id) f = x;
+  return f;
+}
+function voicePos(v) {
+  const el = v.ctx.currentTime - v.startTime;
+  if (el < 0) return v.offset;
+  let p = v.offset + el;
+  if (v.loop) {
+    const len = v.end - v.start;
+    if (p >= v.end && len > 0) p = v.start + ((p - v.end) % len);
+    return p;
+  }
+  return Math.min(p, v.end);
+}
+
+// Appui sur une cartouche (clic ou touche)
+function triggerTile(t) {
+  wake();
+  if (!t.fileId) return;
+  if (!buffers.has(t.fileId)) {
+    if (failed.has(t.fileId)) { toast('Fichier manquant : remplacez-le dans les réglages'); return; }
+    toast('Chargement du son…');
+    loadBuffer(t.fileId).then(() => startTile(t)).catch(() => {});
+    return;
+  }
+  const v = voices.get(t.id);
+  if (t.hold) { if (!v) startTile(t); return; }
+  if (v) {
+    if (t.mode === 'pause') { pauseTile(t); return; }
+    if (t.mode === 'toggle') { stopVoice(t.id, stopFade(t), true); return; }
+    const q = v.queue;           // relance : la file d'attente suit
+    v.queue = [];
+    stopVoice(t.id, 0.01);
+    startTile(t, { queue: q });
+    return;
+  }
+  startTile(t);
+}
+// Relâchement d'une cartouche en mode maintien
+function releaseHold(t) {
+  if (t && t.hold && voices.has(t.id)) stopVoice(t.id, stopFade(t), true);
+}
+
+function startTile(t, opts = {}) {
+  const buf = buffers.get(t.fileId);
+  if (!buf) return null;
+  if (t.solo) {
+    for (const id of [...voices.keys()]) {
+      if (id === t.id) continue;
+      const o = tileById(id);
+      stopVoice(id, Math.max(stopFade(o), t.fadeIn || 0, 0.05));
+    }
+  }
+  const now = Math.max(opts.when || 0, ctx.currentTime + 0.005);
+  const start = clamp(t.trimStart || 0, 0, buf.duration);
+  const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
+  let offset = start;
+  let queue = opts.queue || [];
+  if (opts.offset != null) {
+    offset = clamp(opts.offset, start, end - 0.01);
+    paused.delete(t.id);
+  } else if (paused.has(t.id)) {
+    offset = paused.get(t.id);
+    paused.delete(t.id);
+    if (offset < start || offset >= end - 0.01) offset = start;
+    if (!opts.queue && pausedQueues.has(t.id)) queue = pausedQueues.get(t.id);
+  }
+  pausedQueues.delete(t.id);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const n = makeChain(t, ctx, master);
+  src.connect(n.fade);
+  if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
+  else src.start(now, offset, end - offset);
+  const fi = t.fadeIn || 0;
+  if (fi > 0 && offset === start) {
+    n.fade.gain.setValueAtTime(0, now);
+    n.fade.gain.linearRampToValueAtTime(1, now + fi);
+  } else n.fade.gain.setValueAtTime(1, now);
+  if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+    const stopAt = now + (end - offset);
+    const fs = Math.max(now + fi, stopAt - t.fadeOut);
+    if (fs < stopAt) { n.fade.gain.setValueAtTime(1, fs); n.fade.gain.linearRampToValueAtTime(0, stopAt); }
+  }
+  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop: t.loop, queue, launched: false });
+  src.onended = () => {
+    if (voices.get(t.id) === voice) {          // fin naturelle
+      voices.delete(t.id);
+      if (!voice.launched && voice.queue.length) advanceQueue(voice);
+      refreshTile(t.id); voicesChanged();
+    }
+    disconnectChain(voice);
+  };
+  const old = voices.get(t.id);
+  if (old && old !== voice) { // même son déjà en cours (ex. mis en file après lui-même)
+    try { old.src.onended = () => disconnectChain(old); } catch (e) { /* rien */ }
+  }
+  voices.set(t.id, voice);
+  refreshTile(t.id);
+  voicesChanged();
+  return voice;
+}
+
+// advance = true : un arrêt manuel passe au son suivant de la file
+function stopVoice(id, fadeSec, advance) {
+  const v = voices.get(id);
+  if (!v) return;
+  voices.delete(id);
+  const now = ctx.currentTime;
+  const f = Math.max(fadeSec || 0, 0.012);
+  const g = v.fade.gain;
+  const cur = g.value;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(cur, now);
+  g.linearRampToValueAtTime(0, now + f);
+  try { v.src.stop(now + f + 0.02); } catch (e) { /* rien */ }
+  fading.add(v);
+  v.src.onended = () => { fading.delete(v); disconnectChain(v); refreshTile(id); renderPills(); };
+  if (advance && !v.launched && v.queue.length) advanceQueue(v);
+  v.queue = [];
+  refreshTile(id);
+  voicesChanged();
+}
+function pauseTile(t) {
+  const v = voices.get(t.id);
+  if (!v) return;
+  const pos = voicePos(v);
+  if (v.queue.length) pausedQueues.set(t.id, v.queue);
+  v.queue = [];
+  stopVoice(t.id, 0.03);
+  paused.set(t.id, pos);
+  refreshTile(t.id);
+}
+function stopAll(fadeSec) {
+  for (const id of [...voices.keys()]) {
+    const v = voices.get(id);
+    v.queue = [];
+    stopVoice(id, fadeSec > 0 ? fadeSec : 0);
+  }
+  if (!(fadeSec > 0)) {
+    const now = ctx.currentTime;
+    for (const v of [...fading]) {
+      try {
+        v.fade.gain.cancelScheduledValues(now);
+        v.fade.gain.setValueAtTime(v.fade.gain.value, now);
+        v.fade.gain.linearRampToValueAtTime(0, now + 0.012);
+        v.src.stop(now + 0.03);
+      } catch (e) { /* rien */ }
+    }
+  }
+  const pIds = [...paused.keys()];
+  paused.clear(); pausedQueues.clear();
+  pIds.forEach(refreshTile);
+  renderPills();
+}
+
+// ---------- File d'attente ----------
+function lastVoice() {
+  let v = null;
+  for (const x of voices.values()) if (!v || x.startTime > v.startTime) v = x;
+  return v;
+}
+function enqueue(t, target) {
+  wake();
+  if (!t || !t.fileId) return;
+  if (!buffers.has(t.fileId)) loadBuffer(t.fileId).catch(() => {});
+  const v = target && voices.get(target.tileId) === target ? target : lastVoice();
+  if (!v) { triggerTile(t); return; }
+  v.queue.push(t.id);
+  renderPills();
+  toast(`« ${tileName(t)} » suivra « ${tileName(tileById(v.tileId))} »`);
+}
+// Lance le premier son de la file de `v` (au temps `when` si donné), et lui transmet le reste
+function advanceQueue(v, when) {
+  let q = v.queue.slice();
+  v.queue = [];
+  v.launched = true;
+  while (q.length) {
+    const t = tileById(q.shift());
+    if (!t || !buffers.has(t.fileId)) continue;
+    const other = voices.get(t.id);
+    if (other && other !== v) { other.queue = []; stopVoice(t.id, 0.02); }
+    paused.delete(t.id);
+    startTile(t, { when, queue: q });
+    return;
+  }
+}
+// Enchaînement sans blanc : on programme le son suivant juste avant la fin
+function tickQueues() {
+  const list = [...voices.values()];
+  for (const v of list) {
+    if (v.loop || v.launched || !v.queue.length) continue;
+    const endAt = v.startTime + (v.end - v.offset);
+    if (endAt - ctx.currentTime < 0.15) advanceQueue(v, Math.max(endAt, ctx.currentTime + 0.005));
+  }
+}
+
+// ---------- Pré-écoute (sortie séparée) ----------
+function playPreview(t, a, b) {
+  stopPreview();
+  const buf = buffers.get(t.fileId);
+  if (!buf) return;
+  wake();
+  const src = cueCtx.createBufferSource();
+  src.buffer = buf;
+  const n = makeChain(t, cueCtx, cueMaster);
+  src.connect(n.fade);
+  const now = cueCtx.currentTime + 0.005;
+  src.start(now, a, Math.max(0.01, b - a));
+  n.fade.gain.setValueAtTime(1, now);
+  preview = Object.assign(n, { tileId: t.id, src, startTime: now, offset: a, start: a, end: b, loop: false, sel: !!(sel && a === sel.a) });
+  const me = preview;
+  src.onended = () => { disconnectChain(me); if (preview === me) preview = null; };
+}
+function stopPreview() {
+  if (!preview) return;
+  try { preview.src.stop(); } catch (e) { /* rien */ }
+  preview = null;
+}
+function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); }
+
+// ---------- Formes d'onde ----------
+function peaksRange(buf, from, to, n) {
+  const sr = buf.sampleRate;
+  const a0 = clamp(Math.floor(from * sr), 0, buf.length);
+  const a1 = clamp(Math.ceil(to * sr), a0 + 1, buf.length);
+  const chs = [];
+  for (let k = 0; k < Math.min(2, buf.numberOfChannels); k++) chs.push(buf.getChannelData(k));
+  const out = new Float32Array(n);
+  const step = (a1 - a0) / n;
+  for (let i = 0; i < n; i++) {
+    const a = a0 + Math.floor(i * step);
+    const b = Math.max(a + 1, Math.min(a1, a0 + Math.floor((i + 1) * step)));
+    const stride = Math.max(1, Math.floor((b - a) / 256));
+    let m = 0;
+    for (const d of chs) for (let j = a; j < b; j += stride) { const v = d[j] < 0 ? -d[j] : d[j]; if (v > m) m = v; }
+    out[i] = m;
+  }
+  return out;
+}
+function drawTileWave(el, t) {
+  const cv = el._wf;
+  if (!cv) return;
+  const buf = buffers.get(t.fileId);
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (!W || !H) return;
+  const key = [t.fileId, t.trimStart, t.trimEnd, W, H].join('|');
+  if (cv._key === key) return;
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  if (!buf) return;
+  cv._key = key;
+  const bars = Math.max(8, Math.floor(W / (3 * dpr)));
+  const p = peaksRange(buf, t.trimStart || 0, tileEnd(t), bars);
+  const bw = W / bars;
+  g.fillStyle = 'rgba(255,255,255,.2)';
+  for (let i = 0; i < bars; i++) {
+    const h = Math.max(dpr, Math.sqrt(p[i]) * H);
+    g.fillRect(i * bw, (H - h) / 2, Math.max(dpr, bw - dpr), h);
+  }
+}
+let wfT;
+function redrawTileWaves() {
+  clearTimeout(wfT);
+  wfT = setTimeout(() => {
+    const s = curSet();
+    tileEls.forEach((el, i) => { const t = s.tiles[i]; if (t && el._wf) drawTileWave(el, t); });
+    if (edTile()) { drawWave(); drawLsWave(); }
+  }, 60);
+}
+
+// ---------- Rendu ----------
+const grid = $('#grid');
+let tileEls = [];
+let editing = false;
+
+function render() { renderTabs(); renderSetList(); fillSetPanel(); renderGrid(); }
+function setIsLive(s) { return s.tiles.some(t => t && voices.has(t.id)); }
+function goSet(i) {
+  state.current = (i + state.sets.length) % state.sets.length;
+  save(); render();
+}
+function renderTabs() {
+  $('#tabs').innerHTML = state.sets.map((s, i) =>
+    `<button class="tab${i === state.current ? ' active' : ''}${setIsLive(s) ? ' live' : ''}" data-i="${i}">${esc(s.name)}</button>`).join('');
+}
+function renderSetList() {
+  $('#setList').innerHTML = state.sets.map((s, i) => {
+    const n = s.tiles.filter(Boolean).length;
+    return `<li><button class="set-item${i === state.current ? ' active' : ''}${setIsLive(s) ? ' live' : ''}" data-i="${i}">` +
+      `<span class="set-dot"></span><span class="set-name">${esc(s.name)}</span><span class="spacer"></span>` +
+      `<span class="set-count">${n} son${n > 1 ? 's' : ''}</span></button></li>`;
+  }).join('');
+}
+function renderGrid() {
+  const s = curSet();
+  grid.style.setProperty('--cols', s.cols);
+  grid.style.setProperty('--rows', s.rows);
+  const n = cellCount(s);
+  grid.classList.toggle('dense', n > 36);
+  grid.classList.toggle('xdense', n > 80);
+  grid.innerHTML = '';
+  tileEls = [];
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement('div');
+    el.className = 'tile';
+    el.dataset.i = i;
+    grid.appendChild(el);
+    tileEls[i] = el;
+  }
+  for (let i = 0; i < tileEls.length; i++) renderTile(i);
+}
+function refreshTile(id) { const i = slotOf(id); if (i >= 0) renderTile(i); }
+function tileFlags(t) {
+  const f = [];
+  if (t.hold) f.push(['H', 'Maintien : joue tant que c’est enfoncé']);
+  else if (t.mode === 'pause') f.push(['⏸', 'Pausable']);
+  else if (t.mode === 'retrigger') f.push(['↺', 'Relance depuis le début']);
+  if (t.loop) f.push(['⟳', 'Boucle']);
+  if (t.solo) f.push(['S', 'Solo']);
+  if (t.stopMode === 'fade') f.push(['◢', `Arrêt en fondu (${t.fadeOut} s)`]);
+  if (t.comp && t.comp.on) f.push(['C', 'Compression']);
+  if (t.notes && t.notes.trim()) f.push(['≡', 'Notes']);
+  return f;
+}
+function renderTile(i) {
+  const el = tileEls[i];
+  if (!el) return;
+  const t = curSet().tiles[i];
+  if (!t) {
+    el.className = 'tile empty';
+    el.style.removeProperty('--c');
+    el.title = 'Cliquer pour ajouter un son, ou y glisser des fichiers';
+    el.innerHTML = `<span class="key">${esc(keyLabel(KEYS[i] || ''))}</span><span class="empty-label">＋<small>Ajouter un son</small></span>`;
+    el._prog = el._time = el._wf = null;
+    return;
+  }
+  const st = voices.has(t.id) ? 'playing' : activeVoice(t.id) ? 'fading' : paused.has(t.id) ? 'paused' : '';
+  const status = !t.fileId || failed.has(t.fileId) ? 'missing' : !buffers.has(t.fileId) ? 'loading' : '';
+  el.className = 'tile' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '');
+  el.style.setProperty('--c', t.color);
+  const flags = tileFlags(t);
+  el.title = t.notes ? t.notes.slice(0, 300) : '';
+  el.innerHTML = `<div class="prog"></div><canvas class="wf"></canvas><span class="key">${esc(keyLabel(t.key))}</span>` +
+    `<span class="flags">${flags.map(([s, l]) => `<i title="${esc(l)}">${s}</i>`).join('')}</span>` +
+    `<span class="name">${esc(tileName(t))}</span>` +
+    `<span class="time"></span><button type="button" class="gear" tabindex="-1" title="Régler">✎</button>` +
+    (status === 'missing' ? '<span class="warn">Fichier manquant</span>' : status === 'loading' ? '<span class="warn">Chargement…</span>' : '');
+  el._prog = el.querySelector('.prog');
+  el._time = el.querySelector('.time');
+  el._wf = el.querySelector('.wf');
+  drawTileWave(el, t);
+  updateProgress(i, t);
+}
+function updateProgress(i, t) {
+  const el = tileEls[i];
+  if (!el || !el._prog) return;
+  const len = tileLen(t);
+  const v = activeVoice(t.id);
+  let pos = null;
+  if (v) pos = voicePos(v);
+  else if (paused.has(t.id)) pos = paused.get(t.id);
+  if (pos === null) {
+    el._prog.style.transform = 'scaleX(0)';
+    el._time.textContent = len ? fmt(len) : '';
+    return;
+  }
+  const s0 = v ? v.start : (t.trimStart || 0);
+  const e0 = v ? v.end : tileEnd(t);
+  const frac = e0 > s0 ? clamp((pos - s0) / (e0 - s0), 0, 1) : 0;
+  el._prog.style.transform = `scaleX(${frac})`;
+  el._time.textContent = (v && v.loop ? '⟳ ' : '') + '-' + fmt(e0 - pos, true);
+}
+
+// Zone « En cours » : une pastille par son, suivie de sa file d'attente
+let pillEls = new Map();
+function renderPills() {
+  const box = $('#pills');
+  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime);
+  box.innerHTML = '';
+  pillEls = new Map();
+  for (const v of list) {
+    const t = tileById(v.tileId);
+    if (!t) continue;
+    const isFading = fading.has(v);
+    const chain = document.createElement('div');
+    chain.className = 'chain';
+    const b = document.createElement('div');
+    b.setAttribute('role', 'button');
+    b.className = 'pill' + (isFading ? ' fading' : '') + (v.startTime > ctx.currentTime + 0.02 ? ' cued' : '');
+    b.style.setProperty('--c', t.color);
+    const fd = pillFade(t);
+    b.title = isFading ? `${tileName(t)} — en fondu`
+      : `${tileName(t)}\nClic : coupure nette · ◢ : fondu de ${fd} s\nGlissez une cartouche ici pour l'enchaîner après ce son.`;
+    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time"></span></span>` +
+      (isFading ? '' : `<button type="button" class="pill-fade" title="Fondu de sortie (${fd} s)" aria-label="Arrêter en fondu"><svg viewBox="0 0 24 24"><path d="M3 5 21 18v1H3z"/></svg></button>`) +
+      `<i class="pill-bar"></i>`;
+    b._voice = v;
+    b.addEventListener('click', e => {
+      if (voices.get(v.tileId) !== v) return;
+      const fade = e.target.closest('.pill-fade');
+      stopVoice(v.tileId, fade ? fd : 0, true);   // ◢ : fondu · ailleurs : coupure nette
+    });
+    chain.appendChild(b);
+    if (!isFading) {
+      v.queue.forEach((qid, qi) => {
+        const qt = tileById(qid);
+        if (!qt) return;
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'qchip';
+        c.style.setProperty('--c', qt.color);
+        c.title = 'En file d’attente : cliquer pour retirer';
+        c.innerHTML = `<span class="arrow">→</span>${esc(tileName(qt))}`;
+        c.addEventListener('click', () => { v.queue.splice(qi, 1); renderPills(); });
+        chain.appendChild(c);
+      });
+    }
+    box.appendChild(chain);
+    pillEls.set(v, { el: b, time: b.querySelector('.pill-time'), bar: b.querySelector('.pill-bar') });
+  }
+}
+// Durée du fondu de la pastille : celle du son, sinon le fondu général
+const pillFade = t => (t && t.fadeOut > 0 && t.stopMode === 'fade' ? t.fadeOut : state.fadeAll || 1.5);
+function updatePills() {
+  for (const [v, p] of pillEls) {
+    const pos = voicePos(v);
+    const rem = v.end - pos;
+    p.time.textContent = (v.loop ? '⟳ ' : '-') + fmt(rem, true);
+    p.bar.style.transform = `scaleX(${v.end > v.start ? clamp((pos - v.start) / (v.end - v.start), 0, 1) : 0})`;
+    p.el.classList.toggle('ending', !v.loop && rem < 10);
+    if (p.el.classList.contains('cued') && v.ctx.currentTime >= v.startTime) p.el.classList.remove('cued');
+  }
+}
+function updateStatus() {
+  const el = $('#statusLeft');
+  const n = voices.size;
+  let txt = n ? `${n} son${n > 1 ? 's' : ''} en cours` : 'Prêt';
+  if (!persist) txt += ' · stockage indisponible : les sons ne seront pas conservés';
+  const blocked = [...sinkBlocked].map(f => outs[f] && outs[f].name).filter(Boolean);
+  if (blocked.length) txt += ` · sortie ${blocked.join(' et ')} à réautoriser (⚙ › ${CAN_PICK ? 'Choisir…' : 'Afficher les noms des cartes son'}) : le son part sur la sortie par défaut`;
+  el.textContent = txt;
+  el.classList.toggle('warn', !persist || blocked.length > 0);
+}
+function frame() {
+  tickQueues();
+  const s = curSet();
+  const n = cellCount(s);
+  const ids = new Set(voices.keys());
+  for (const v of fading) ids.add(v.tileId);
+  for (const id of ids) {
+    const i = slotOf(id);
+    if (i >= 0 && i < n) updateProgress(i, s.tiles[i]);
+  }
+  updatePills();
+  if (edId) editorFrame();
+  requestAnimationFrame(frame);
+}
+
+// ---------- Panneaux ----------
+function applyPanels() {
+  document.body.classList.toggle('left-open', !!state.ui.left);
+  document.body.classList.toggle('right-open', !!state.ui.right);
+  $('#leftToggle').classList.toggle('on', !!state.ui.left);
+  $('#rightToggle').classList.toggle('on', !!state.ui.right);
+  redrawTileWaves();
+}
+const ONAIR_MIN = 52, ONAIR_MAX = 260;
+function applyOnairH() {
+  const h = clamp(state.ui.onairH || 76, ONAIR_MIN, ONAIR_MAX);
+  document.documentElement.style.setProperty('--onair-h', h + 'px');
+}
+function bindGrip() {
+  const grip = $('#topGrip');
+  let drag = null;
+  grip.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    drag = { y: e.clientY, h: state.ui.onairH || 76 };
+    document.body.classList.add('resizing');
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!drag) return;
+    state.ui.onairH = clamp(Math.round(drag.h + e.clientY - drag.y), ONAIR_MIN, ONAIR_MAX);
+    applyOnairH();
+  });
+  const up = () => { if (!drag) return; drag = null; document.body.classList.remove('resizing'); save(); redrawTileWaves(); };
+  grip.addEventListener('pointerup', up);
+  grip.addEventListener('pointercancel', up);
+  grip.addEventListener('dblclick', () => { state.ui.onairH = state.ui.onairH > 100 ? 76 : 150; applyOnairH(); save(); redrawTileWaves(); });
+}
+function togglePanel(side, open) {
+  state.ui[side] = open === undefined ? !state.ui[side] : open;
+  if (side === 'right' && !state.ui.right) stopPreview();
+  applyPanels(); save();
+}
+
+// ---------- Ajout de fichiers ----------
+const AUDIO_RE = /\.(mp3|wav|wave|aif|aiff|m4a|mp4|aac|ogg|oga|opus|flac|caf|webm)$/i;
+let pickTarget = null; // { set, slot }
+function nextEmpty(s, from, n) {
+  for (let i = from; i < n; i++) if (!s.tiles[i]) return i;
+  for (let i = 0; i < Math.min(from, n); i++) if (!s.tiles[i]) return i;
+  return null;
+}
+// Première case libre ; agrandit la grille si besoin
+function freeSlot(s, from) {
+  let i = nextEmpty(s, from || 0, cellCount(s));
+  if (i == null && growSet(s, cellCount(s) + 1)) i = nextEmpty(s, from || 0, cellCount(s));
+  return i;
+}
+async function addFiles(fileList, start, set) {
+  wake();
+  const files = [...fileList].filter(f => (f.type && f.type.startsWith('audio/')) || AUDIO_RE.test(f.name));
+  if (!files.length) { toast('Aucun fichier audio reconnu'); return; }
+  const s = set || curSet();
+  const dims = cellCount(s);
+  let added = 0;
+  for (let k = 0; k < files.length; k++) {
+    const target = (k === 0 && start != null) ? start : freeSlot(s, start == null ? 0 : start);
+    if (target == null) { toast(`Grille au maximum : ${files.length - k} fichier(s) non ajouté(s)`); break; }
+    try { await assignFile(s, target, files[k]); added++; }
+    catch (e) { console.warn(e); toast(`Impossible de lire « ${files[k].name} »`); }
+  }
+  if (cellCount(s) !== dims && s === curSet()) { renderGrid(); fillSetPanel(); }
+  if (added) { save(); gcFiles(); renderTabs(); renderSetList(); requestPersist(); }
+}
+async function assignFile(s, slot, file) {
+  const data = await file.arrayBuffer();
+  const buf = await decode(data);
+  const fileId = await putFile({ name: file.name, type: file.type, data });
+  buffers.set(fileId, buf);
+  let t = s.tiles[slot];
+  if (t) { stopVoice(t.id, 0); paused.delete(t.id); }
+  else { t = newTile(slot, s.cols); s.tiles[slot] = t; }
+  if (!t.name || t.name === stripExt(t.fileName)) t.name = stripExt(file.name);
+  Object.assign(t, { fileId, fileName: file.name, duration: buf.duration, trimStart: 0, trimEnd: 0, history: [], normDb: 0 });
+  if (s === curSet()) renderTile(slot);
+  if (t.id === edId) fillEditor();
+  return t;
+}
+
+// ---------- Déplacement des cartouches (clic-glisser) ----------
+let press = null;   // appui en cours sur une cartouche
+let ghost = null;
+let dropEl = null;
+let suppressClickUntil = 0;
+function startDrag() {
+  press.drag = true;
+  if (press.holdStarted) releaseHold(press.tile);
+  const r = press.el.getBoundingClientRect();
+  press.dx = press.x - r.left; press.dy = press.y - r.top;
+  ghost = press.el.cloneNode(true);
+  ghost.classList.add('drag-ghost');
+  ghost.classList.remove('selected', 'over', 'playing', 'fading', 'paused');
+  ghost.style.width = Math.min(r.width, 220) + 'px';
+  ghost.style.height = Math.min(r.height, 150) + 'px';
+  document.body.appendChild(ghost);
+  press.el.classList.add('drag-src');
+  document.body.classList.add('dragging');
+}
+function dropTargetAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  if (!el) return null;
+  return el.closest('.tile, .set-item, .tab, .pill, #onair');
+}
+function moveDrag(e) {
+  if (!ghost) return;
+  ghost.style.transform = `translate(${e.clientX - Math.min(press.dx, 110)}px, ${e.clientY - Math.min(press.dy, 75)}px) rotate(1.5deg)`;
+  ghost.classList.toggle('copy', e.altKey);
+  const tg = dropTargetAt(e.clientX, e.clientY);
+  if (tg !== dropEl) {
+    if (dropEl) dropEl.classList.remove('over');
+    dropEl = tg && tg !== press.el ? tg : null;
+    if (dropEl) dropEl.classList.add('over');
+  }
+}
+function endDrag() {
+  if (ghost) ghost.remove();
+  ghost = null;
+  if (dropEl) dropEl.classList.remove('over');
+  dropEl = null;
+  if (press && press.el) press.el.classList.remove('drag-src');
+  document.body.classList.remove('dragging');
+  press = null;
+  suppressClickUntil = performance.now() + 400;  // évite le clic fantôme (sélecteur de fichiers)
+}
+function dropDrag(e) {
+  const p = press;
+  const tg = dropTargetAt(e.clientX, e.clientY);
+  const copy = e.altKey;
+  endDrag();
+  if (!tg) return;
+  const from = curSet();
+  // Vers la zone « En cours » : mise en file d'attente
+  if (tg.classList.contains('pill')) { enqueue(p.tile, tg._voice); return; }
+  if (tg.id === 'onair') { enqueue(p.tile, null); return; }
+  if (tg.classList.contains('tile')) {
+    const to = +tg.dataset.i;
+    if (to === p.slot) return;
+    if (copy) copyTile(from, p.slot, from, to);
+    else swapSlots(p.slot, to);
+    return;
+  }
+  // Vers un set (liste de gauche ou onglet)
+  const dest = state.sets[+tg.dataset.i];
+  if (!dest || (dest === from && !copy)) return;
+  const slot = freeSlot(dest, 0);
+  if (slot == null) { toast(`Le set « ${dest.name} » est au maximum`); return; }
+  copyTile(from, p.slot, dest, slot, !copy);
+}
+// Copie (ou déplace si move=true) une cartouche vers une case
+function copyTile(fromSet, fromSlot, toSet, toSlot, move) {
+  const t = fromSet.tiles[fromSlot];
+  if (!t) return;
+  if (!move && toSet.tiles[toSlot]) { toast('Case occupée : déposez la copie sur une case vide'); return; }
+  let nt;
+  if (move) { nt = t; fromSet.tiles[fromSlot] = null; }
+  else {
+    nt = JSON.parse(JSON.stringify(t));
+    nt.id = uid();
+    nt.name = tileName(t) + ' (copie)';
+  }
+  nt.key = KEYS[toSlot] || '';
+  toSet.tiles[toSlot] = nt;
+  save();
+  renderSetList();
+  if (fromSet === curSet() || toSet === curSet()) { renderGrid(); fillSetPanel(); }
+  toast(move ? `Déplacé vers « ${toSet.name} »` : 'Cartouche copiée');
+}
+function swapSlots(a, b) {
+  if (a === b) return;
+  const s = curSet();
+  const ta = s.tiles[a] || null, tb = s.tiles[b] || null;
+  const ka = ta ? ta.key : (KEYS[a] || ''), kb = tb ? tb.key : (KEYS[b] || '');
+  s.tiles[a] = tb; s.tiles[b] = ta;
+  if (tb) tb.key = ka;   // les raccourcis restent attachés à la position
+  if (ta) ta.key = kb;
+  save(); renderTile(a); renderTile(b);
+}
+
+// ---------- Édition audio (destructive, avec historique) ----------
+function encodeWav(buf) {
+  const nc = buf.numberOfChannels, sr = buf.sampleRate, len = buf.length;
+  const size = len * nc * 2;
+  const ab = new ArrayBuffer(44 + size);
+  const dv = new DataView(ab);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + size, true); w(8, 'WAVE'); w(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nc, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * nc * 2, true); dv.setUint16(32, nc * 2, true);
+  dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, size, true);
+  const chs = [];
+  for (let k = 0; k < nc; k++) chs.push(buf.getChannelData(k));
+  let o = 44;
+  for (let i = 0; i < len; i++) for (let k = 0; k < nc; k++) {
+    const s = clamp(chs[k][i], -1, 1);
+    dv.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    o += 2;
+  }
+  return ab;
+}
+function withEnvelope(buf, env) {
+  const out = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for (let k = 0; k < buf.numberOfChannels; k++) {
+    const s = buf.getChannelData(k), d = out.getChannelData(k);
+    for (let i = 0; i < s.length; i++) d[i] = s[i] * env(i);
+  }
+  return out;
+}
+function editBuffer(buf, op, a, b) {
+  const sr = buf.sampleRate, nc = buf.numberOfChannels, L = buf.length;
+  const ia = clamp(Math.round(a * sr), 0, L), ib = clamp(Math.round(b * sr), ia, L);
+  const F = Math.round(0.006 * sr); // 6 ms pour éviter les clics
+  if (op === 'cut') {
+    const nl = L - (ib - ia);
+    if (nl < 2) throw new Error('vide');
+    const out = ctx.createBuffer(nc, nl, sr);
+    const Fe = Math.min(F, ia, L - ib);
+    for (let k = 0; k < nc; k++) {
+      const s = buf.getChannelData(k), d = out.getChannelData(k);
+      d.set(s.subarray(0, ia), 0);
+      d.set(s.subarray(ib), ia);
+      for (let j = 0; j < Fe; j++) {
+        const g = (j + 1) / (Fe + 1);
+        d[ia - Fe + j] = s[ia - Fe + j] * (1 - g) + s[ib - Fe + j] * g;
+      }
+    }
+    return out;
+  }
+  if (op === 'keep') {
+    const nl = ib - ia;
+    if (nl < 2) throw new Error('vide');
+    const out = ctx.createBuffer(nc, nl, sr);
+    const Fe = Math.min(F, Math.floor(nl / 2));
+    for (let k = 0; k < nc; k++) {
+      const d = out.getChannelData(k);
+      d.set(buf.getChannelData(k).subarray(ia, ib));
+      if (ia > 0) for (let j = 0; j < Fe; j++) d[j] *= j / Fe;
+      if (ib < L) for (let j = 0; j < Fe; j++) d[nl - 1 - j] *= j / Fe;
+    }
+    return out;
+  }
+  const edge = (i, target) => {
+    if (i < ia || i >= ib) return 1;
+    const r = Math.min(1, (i - ia) / F, (ib - 1 - i) / F);
+    return 1 + (target - 1) * r;
+  };
+  if (op === 'silence') return withEnvelope(buf, i => edge(i, 0));
+  if (op === 'up') return withEnvelope(buf, i => edge(i, dbToGain(3)));
+  if (op === 'down') return withEnvelope(buf, i => edge(i, dbToGain(-3)));
+  const len = Math.max(1, ib - ia);
+  if (op === 'fadein') return withEnvelope(buf, i => (i < ia || i >= ib ? 1 : (i - ia) / len));
+  if (op === 'fadeout') return withEnvelope(buf, i => (i < ia || i >= ib ? 1 : 1 - (i - ia) / len));
+  throw new Error('op');
+}
+async function applyEdit(op) {
+  const t = edTile();
+  if (!t || !sel) return;
+  const buf = buffers.get(t.fileId);
+  if (!buf) return;
+  let nb;
+  try { nb = editBuffer(buf, op, sel.a, sel.b); }
+  catch (e) { toast('Sélection trop longue ou trop courte pour cette opération'); return; }
+  stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
+  const fileId = await putFile({ name: stripExt(t.fileName) + ' (édité).wav', type: 'audio/wav', data: encodeWav(nb) });
+  buffers.set(fileId, nb);
+  t.history = [...(t.history || []), t.fileId].slice(-20);
+  if (op === 'cut') {
+    const d = sel.b - sel.a;
+    const sh = x => (x <= sel.a ? x : x >= sel.b ? x - d : sel.a);
+    t.trimStart = sh(t.trimStart || 0);
+    t.trimEnd = t.trimEnd > 0 ? sh(t.trimEnd) : 0;
+    sel = null;
+  } else if (op === 'keep') {
+    t.trimStart = 0; t.trimEnd = 0; sel = null;
+  }
+  t.fileId = fileId;
+  t.duration = nb.duration;
+  if (t.trimEnd >= t.duration - 0.005) t.trimEnd = 0;
+  if (t.trimStart >= tileEnd(t) - 0.05) t.trimStart = 0;
+  view = null;
+  save(); gcFiles();
+  refreshTile(t.id); fillEditor();
+}
+async function undoEdit(toOriginal) {
+  const t = edTile();
+  if (!t || !t.history || !t.history.length) return;
+  const target = toOriginal ? t.history[0] : t.history[t.history.length - 1];
+  try {
+    const buf = await loadBuffer(target);
+    stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
+    t.history = toOriginal ? [] : t.history.slice(0, -1);
+    t.fileId = target;
+    t.duration = buf.duration;
+    t.trimStart = 0; t.trimEnd = 0;
+    sel = null; view = null;
+    save(); gcFiles(); refreshTile(t.id); fillEditor();
+  } catch (e) { toast('Version précédente introuvable'); }
+}
+
+// ---------- Panneau de réglages du son ----------
+let edId = null;
+let tool = 'trim';
+let sel = null;      // { a, b } en secondes
+let view = null;     // { from, to } affichage zoomé
+const edTile = () => (edId ? tileById(edId) : null);
+function openEditor(id) {
+  const prev = edId;
+  if (prev !== id) { sel = null; view = null; stopPreview(); lsCursor = null; }
+  edId = id;
+  if (prev) refreshTile(prev);
+  refreshTile(id);
+  togglePanel('right', true);
+  fillEditor();
+}
+function closeEditorFor(id) {
+  if (edId !== id) return;
+  edId = null; sel = null; view = null; stopPreview();
+  fillEditor();
+}
+function setEdTab(tab) {
+  state.ui.edTab = tab;
+  document.querySelectorAll('.ed-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+  if (tab === 'edit') requestAnimationFrame(drawWave);
+  if (tab === 'play') requestAnimationFrame(drawLsWave);
+  save();
+}
+function fillEditor() {
+  const t = edTile();
+  $('#edEmpty').hidden = !!t;
+  $('#edBody').hidden = !t;
+  if (!t) return;
+  const ae = document.activeElement;
+  const keep = id => ae && ae.id === id;
+  if (!keep('edName')) $('#edName').value = t.name;
+  $('#edFile').textContent = t.fileName ? `${t.fileName} · ${fmtPrecise(t.duration)}` : 'Aucun fichier';
+  $('#edFile').title = t.fileName;
+  $('#edVol').value = t.volDb;
+  $('#edVolOut').textContent = fmtDb(t.volDb);
+  segSet('#edStop', t.stopMode);
+  fillToggles();
+  segSet('#lsTarget', state.ui.lsTarget || 'cue');
+  if (!keep('edFadeIn')) $('#edFadeIn').value = t.fadeIn;
+  if (!keep('edFadeOut')) $('#edFadeOut').value = t.fadeOut;
+  $('#fadeOpts').hidden = t.stopMode !== 'fade';
+  $('#edFadeAtEnd').checked = t.fadeAtEnd;
+  $('#edKey').value = keyLabel(t.key);
+  if (!keep('edNotes')) $('#edNotes').value = t.notes || '';
+  $('#notesTab').classList.toggle('has', !!(t.notes && t.notes.trim()));
+  keyMsg();
+  renderSwatches();
+  fillComp();
+  fillNorm();
+  setTool(tool);
+  setEdTab(state.ui.edTab || 'play');
+  updateEditInfo();
+  requestAnimationFrame(() => { drawWave(); drawLsWave(); });
+}
+function segSet(id, val) {
+  document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
+}
+function edChanged() { save(); if (edId) refreshTile(edId); }
+function renderSwatches() {
+  const t = edTile();
+  $('#edColors').innerHTML = COLORS.map(c =>
+    `<button type="button" class="swatch${t && t.color === c ? ' sel' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('');
+}
+function keyMsg() {
+  const t = edTile();
+  const msg = $('#edKeyMsg');
+  if (!t) return;
+  const f = findTile(t.id);
+  const other = t.key && f && f.set.tiles.find((o, i) => o && o !== t && o.key === t.key && i < cellCount(f.set));
+  if (other) { msg.textContent = `Touche déjà utilisée par « ${tileName(other)} » : seule la première cartouche réagira.`; msg.className = 'hint bad'; }
+  else { msg.textContent = 'Retour arrière : aucun raccourci.'; msg.className = 'hint'; }
+}
+function fillNorm() {
+  const t = edTile();
+  $('#normInfo').textContent = t.normDb ? `${fmtDb(t.normDb)} appliqués` : '';
+  $('#edNorm').classList.toggle('active', !!t.normDb);
+  $('#edNorm').setAttribute('aria-pressed', t.normDb ? 'true' : 'false');
+  drawLsWave(); drawWave();
+}
+function fillToggles() {
+  const t = edTile();
+  const set = (id, on, dis) => {
+    const b = $(id);
+    b.classList.toggle('on', !!on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.disabled = !!dis;
+  };
+  set('#tgHold', t.hold);
+  set('#tgSolo', t.solo);
+  set('#tgLoop', t.loop);
+  set('#tgPause', t.mode === 'pause', t.hold);
+}
+// ---------- Écoute (onglet Écoute) : forme d'onde avec curseur ----------
+let lsCursor = null;   // position du curseur (s), propre à la cartouche réglée
+const lsTarget = () => state.ui.lsTarget || 'cue';
+function lsListening(t) {
+  if (!t) return false;
+  return lsTarget() === 'air' ? voices.has(t.id) : !!(preview && preview.tileId === t.id && !preview.sel);
+}
+function lsVoice(t) {
+  if (!t) return null;
+  if (lsTarget() === 'air') return activeVoice(t.id);
+  return preview && preview.tileId === t.id && !preview.sel ? preview : null;
+}
+function lsPlay(from) {
+  const t = edTile();
+  if (!t || !buffers.has(t.fileId)) return;
+  wake();
+  const start = t.trimStart || 0, end = tileEnd(t);
+  let pos = from != null ? from : (lsCursor != null ? lsCursor : start);
+  if (pos < start || pos >= end - 0.02) pos = start;
+  if (lsTarget() === 'air') {
+    const v = voices.get(t.id);
+    const q = v ? v.queue : undefined;
+    if (v) { v.queue = []; stopVoice(t.id, 0.01); }
+    startTile(t, { offset: pos, queue: q });
+  } else {
+    playPreview(t, pos, end);
+  }
+}
+function lsStop() {
+  const t = edTile();
+  if (!t) return;
+  if (lsTarget() === 'air') stopVoice(t.id, stopFade(t), true);
+  else stopPreview();
+}
+function lsToggle() { if (lsListening(edTile())) lsStop(); else lsPlay(); }
+function drawLsWave() {
+  const cv = $('#lsWave');
+  const t = edTile();
+  if (!t || !cv || !cv.clientWidth) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W) cv.width = W;
+  if (cv.height !== H) cv.height = H;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const buf = buffers.get(t.fileId);
+  if (!buf) return;
+  const dur = buf.duration;
+  const X = s => s / dur * W;
+  const bars = Math.max(20, Math.floor(W / (2 * dpr)));
+  const key = [t.fileId, bars].join('|');
+  if (!drawLsWave.cache || drawLsWave.cache.key !== key) drawLsWave.cache = { key, p: peaksRange(buf, 0, dur, bars) };
+  const p = drawLsWave.cache.p, bw = W / bars;
+  const gain = dbToGain((t.volDb || 0) + (t.normDb || 0));
+  const v = lsVoice(t);
+  const pos = v ? voicePos(v) : null;
+  const xPos = pos != null ? X(pos) : -1;
+  for (let i = 0; i < bars; i++) {
+    const a = p[i] * gain;
+    const h = Math.max(dpr, Math.min(1, a) * (H - 6 * dpr));
+    const x = i * bw;
+    g.fillStyle = a > 1 ? '#e5484d' : x < xPos ? '#fff' : t.color;
+    g.fillRect(x, (H - h) / 2, Math.max(dpr, bw - dpr * 0.5), h);
+  }
+  const xs = X(t.trimStart || 0), xe = X(tileEnd(t));
+  g.fillStyle = 'rgba(0,0,0,.6)';
+  if (xs > 0) g.fillRect(0, 0, xs, H);
+  if (xe < W) g.fillRect(xe, 0, W - xe, H);
+  // curseur (blanc, pointillé) et tête de lecture (vert antenne, jaune pré-écoute)
+  const cur = lsCursor != null ? lsCursor : (t.trimStart || 0);
+  g.fillStyle = '#fff';
+  for (let y = 0; y < H; y += 6 * dpr) g.fillRect(X(cur) - dpr / 2, y, dpr, 3 * dpr);
+  g.beginPath(); g.moveTo(X(cur) - 5 * dpr, 0); g.lineTo(X(cur) + 5 * dpr, 0); g.lineTo(X(cur), 6 * dpr); g.fill();
+  if (pos != null) {
+    g.fillStyle = lsTarget() === 'air' ? '#46d17a' : '#f5b400';
+    g.fillRect(xPos - dpr, 0, 2 * dpr, H);
+  }
+  $('#lsCur').textContent = 'Curseur ' + fmtPrecise(cur);
+  $('#lsRem').textContent = pos != null ? 'Reste ' + fmtPrecise(Math.max(0, (v.end || tileEnd(t)) - pos)) : 'Durée ' + fmtPrecise(tileLen(t));
+}
+function fillComp() {
+  const c = edTile().comp;
+  $('#cOn').checked = c.on;
+  $('#compBody').classList.toggle('off', !c.on);
+  $('#cPreset').value = c.preset || '';
+  $('#cThr').value = c.threshold; $('#cThrOut').textContent = c.threshold + ' dB';
+  $('#cRatio').value = c.ratio; $('#cRatioOut').textContent = c.ratio + ':1';
+  $('#cAtt').value = c.attack; $('#cAttOut').textContent = c.attack + ' ms';
+  $('#cRel').value = c.release; $('#cRelOut').textContent = c.release + ' ms';
+  $('#cMake').value = c.makeup; $('#cMakeOut').textContent = fmtDb(c.makeup);
+}
+function compChanged(rewire) {
+  const t = edTile();
+  for (const n of chainsOf(t.id)) { if (rewire) wireChain(n, t); else setCompParams(n, t); }
+  fillComp(); edChanged();
+}
+function volChanged() {
+  const t = edTile();
+  for (const n of chainsOf(t.id)) n.vol.gain.setTargetAtTime(dbToGain((t.volDb || 0) + (t.normDb || 0)), n.ctx.currentTime, 0.02);
+}
+function setTool(x) {
+  tool = x;
+  document.querySelectorAll('.seg.tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === x));
+  $('.wave').classList.toggle('trim', x === 'trim');
+  $('#selTools').hidden = x !== 'select';
+  $('#toolHint').textContent = x === 'trim'
+    ? 'Glissez sur la forme d’onde pour régler le début et la fin de lecture (sans modifier le fichier).'
+    : 'Glissez pour sélectionner une zone, puis choisissez une opération. Molette : déplacer la vue.';
+  drawWave();
+}
+function updateEditInfo() {
+  const t = edTile();
+  if (!t) return;
+  $('#edStart').textContent = fmtPrecise(t.trimStart || 0);
+  $('#edEnd').textContent = fmtPrecise(tileEnd(t));
+  $('#edLen').textContent = fmtPrecise(tileLen(t));
+  $('#selInfo').textContent = sel
+    ? `Sélection : ${fmtPrecise(sel.a)} → ${fmtPrecise(sel.b)} (${fmtPrecise(sel.b - sel.a)})`
+    : 'Aucune sélection : glissez sur la forme d’onde.';
+  document.querySelectorAll('#selTools [data-op]').forEach(b => { b.disabled = !sel; });
+  const h = (t.history || []).length;
+  $('#edUndo').disabled = !h;
+  $('#edOrig').disabled = !h;
+  $('#histInfo').textContent = h ? `${h} modification${h > 1 ? 's' : ''}` : 'Fichier d’origine';
+}
+function getView(t) {
+  const dur = t.duration || 1;
+  if (!view) return { from: 0, to: dur };
+  return { from: clamp(view.from, 0, dur), to: clamp(view.to, 0, dur) };
+}
+let edPeaks = { key: '', p: null };
+function drawWave() {
+  const cv = $('#edWave');
+  const t = edTile();
+  if (!t || !cv.clientWidth) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W) cv.width = W;
+  if (cv.height !== H) cv.height = H;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const buf = buffers.get(t.fileId);
+  if (!buf) {
+    g.fillStyle = '#9aa0ab'; g.font = `${13 * dpr}px sans-serif`; g.textAlign = 'center';
+    g.fillText(t.fileId ? 'Chargement…' : 'Aucun son', W / 2, H / 2);
+    return;
+  }
+  const { from, to } = getView(t);
+  $('#edViewFrom').textContent = fmtPrecise(from);
+  $('#edViewTo').textContent = fmtPrecise(to);
+  const span = Math.max(0.001, to - from);
+  const X = s => (s - from) / span * W;
+  const bars = Math.max(20, Math.floor(W / (2 * dpr)));
+  const key = [t.fileId, from, to, bars].join('|');
+  if (edPeaks.key !== key) edPeaks = { key, p: peaksRange(buf, from, to, bars) };
+  const p = edPeaks.p, bw = W / bars;
+  const gain = dbToGain((t.volDb || 0) + (t.normDb || 0));
+  for (let i = 0; i < bars; i++) {
+    const a = p[i] * gain;
+    const h = Math.max(dpr, Math.min(1, a) * (H - 10 * dpr));
+    g.fillStyle = a > 1 ? '#e5484d' : t.color;
+    g.fillRect(i * bw, (H - h) / 2, Math.max(dpr, bw - dpr * 0.5), h);
+  }
+  g.fillStyle = 'rgba(255,255,255,.08)';
+  g.fillRect(0, H / 2, W, dpr);
+  const xs = X(t.trimStart || 0), xe = X(tileEnd(t));
+  g.fillStyle = 'rgba(0,0,0,.6)';
+  if (xs > 0) g.fillRect(0, 0, xs, H);
+  if (xe < W) g.fillRect(xe, 0, W - xe, H);
+  g.fillStyle = tool === 'trim' ? '#fff' : 'rgba(255,255,255,.5)';
+  g.fillRect(xs - dpr, 0, 2 * dpr, H);
+  g.fillRect(xe - dpr, 0, 2 * dpr, H);
+  if (tool === 'trim') {
+    g.fillRect(xs - dpr, 0, 9 * dpr, 4 * dpr);
+    g.fillRect(xe - 8 * dpr, H - 4 * dpr, 9 * dpr, 4 * dpr);
+  }
+  if (sel) {
+    const a = X(sel.a), b = X(sel.b);
+    g.fillStyle = 'rgba(62,139,255,.28)';
+    g.fillRect(a, 0, b - a, H);
+    g.fillStyle = '#3e8bff';
+    g.fillRect(a - dpr / 2, 0, dpr, H);
+    g.fillRect(b - dpr / 2, 0, dpr, H);
+  }
+  // têtes de lecture : antenne (vert), pré-écoute (jaune)
+  const heads = [];
+  const v = activeVoice(t.id);
+  if (v) heads.push([voicePos(v), '#46d17a']);
+  else if (paused.has(t.id)) heads.push([paused.get(t.id), '#46d17a']);
+  if (preview && preview.tileId === t.id) heads.push([voicePos(preview), '#f5b400']);
+  for (const [pos, col] of heads) {
+    if (pos < from || pos > to) continue;
+    g.fillStyle = col;
+    g.fillRect(X(pos) - dpr, 0, 2 * dpr, H);
+  }
+}
+let meterShown = false;
+function editorFrame() {
+  const t = edTile();
+  if (!t) return;
+  const pv = preview && preview.tileId === t.id;
+  const listening = lsListening(t);
+  const air = lsTarget() === 'air';
+  $('#edPreview').textContent = listening ? (air ? '■ Arrêter (antenne)' : '■ Arrêter la pré-écoute') : (air ? '▶ Antenne' : '▶ Pré-écouter');
+  $('#edPreview').classList.toggle('air', air);
+  $('#lsPlay').classList.toggle('on', listening);
+  $('#lsPlay').innerHTML = listening ? '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>' : '<svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>';
+  if (state.ui.edTab === 'play' && (lsVoice(t) || drawLsWave.dirty)) { drawLsWave(); drawLsWave.dirty = !!lsVoice(t); }
+  const selBtn = $('#selTools [data-op=play]');
+  if (selBtn) selBtn.textContent = pv && preview.sel ? '■ Arrêter' : '▶ Pré-écouter la sélection';
+  if (activeVoice(t.id) || pv) drawWave();
+  const n = voices.get(t.id) || (pv ? preview : null);
+  if (n && n.comp) {
+    const r = Math.min(0, n.comp.reduction || 0);
+    $('#cMeter').style.width = clamp(-r / 24 * 100, 0, 100) + '%';
+    $('#cRedOut').textContent = r.toFixed(1) + ' dB';
+    meterShown = true;
+  } else if (meterShown) {
+    $('#cMeter').style.width = '0';
+    $('#cRedOut').textContent = '—';
+    meterShown = false;
+  }
+}
+function zoom(factor, center) {
+  const t = edTile();
+  if (!t || !t.duration) return;
+  const dur = t.duration;
+  const { from, to } = getView(t);
+  const span = clamp((to - from) * factor, 0.05, dur);
+  const c = center != null ? center : (from + to) / 2;
+  const f = clamp(c - span / 2, 0, dur - span);
+  view = span >= dur - 1e-6 ? null : { from: f, to: f + span };
+  drawWave();
+}
+function bindEditor() {
+  const T = () => edTile();
+  document.querySelectorAll('.ed-tabs button').forEach(b => b.addEventListener('click', () => setEdTab(b.dataset.tab)));
+  $('#edName').addEventListener('input', e => { T().name = e.target.value; edChanged(); renderPills(); });
+  $('#edColors').addEventListener('click', e => {
+    const b = e.target.closest('.swatch');
+    if (!b) return;
+    T().color = b.dataset.c; renderSwatches(); drawWave(); edChanged(); renderPills();
+  });
+  $('#edVol').addEventListener('input', e => {
+    T().volDb = +e.target.value;
+    $('#edVolOut').textContent = fmtDb(T().volDb);
+    volChanged(); edChanged(); drawLsWave(); drawWave();
+  });
+  $('#edVol').addEventListener('dblclick', e => { e.target.value = 0; e.target.dispatchEvent(new Event('input')); });
+  $('#edNorm').addEventListener('click', () => {
+    const t = T(); const buf = buffers.get(t.fileId);
+    if (t.normDb) { t.normDb = 0; fillNorm(); volChanged(); edChanged(); return; }
+    if (!buf) return;
+    const p = peaksRange(buf, t.trimStart || 0, tileEnd(t), 2000);
+    let m = 0; for (const x of p) if (x > m) m = x;
+    if (m <= 0) { toast('Son silencieux'); return; }
+    t.normDb = Math.round((-1 - 20 * Math.log10(m)) * 10) / 10;
+    fillNorm(); volChanged(); edChanged();
+  });
+  // Comportement : boutons-icônes
+  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); });
+  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); });
+  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); edChanged(); });
+  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); });
+  // Écoute
+  $('#lsTarget').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const was = lsListening(T());
+    if (was) lsStop();
+    state.ui.lsTarget = b.dataset.v; save();
+    segSet('#lsTarget', b.dataset.v);
+    drawLsWave.dirty = true;
+  });
+  $('#lsPlay').addEventListener('click', lsToggle);
+  {
+    const cv = $('#lsWave');
+    let down = false;
+    const timeAt = e => {
+      const t = T(); const r = cv.getBoundingClientRect();
+      const x = clamp((e.clientX - r.left) / r.width, 0, 1) * (t.duration || 0);
+      return clamp(x, t.trimStart || 0, Math.max(t.trimStart || 0, tileEnd(t) - 0.02));
+    };
+    cv.addEventListener('pointerdown', e => {
+      const t = T(); if (!t || !t.duration) return;
+      down = true; cv.setPointerCapture(e.pointerId);
+      lsCursor = timeAt(e); drawLsWave();
+    });
+    cv.addEventListener('pointermove', e => { if (!down) return; lsCursor = timeAt(e); drawLsWave(); });
+    const up = () => {
+      if (!down) return;
+      down = false;
+      if (lsListening(T())) lsPlay(lsCursor);   // pendant la lecture : saut au curseur
+      drawLsWave();
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+  }
+  $('#edStop').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const t = T();
+    t.stopMode = b.dataset.v;
+    if (t.stopMode === 'fade' && !(t.fadeOut > 0)) t.fadeOut = 1.5;
+    fillEditor(); edChanged();
+  });
+  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; edChanged(); });
+  $('#edFadeIn').addEventListener('input', e => { T().fadeIn = clamp(+e.target.value || 0, 0, 30); edChanged(); });
+  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); edChanged(); });
+  $('#edNotes').addEventListener('input', e => {
+    T().notes = e.target.value;
+    $('#notesTab').classList.toggle('has', !!e.target.value.trim());
+    save();
+    clearTimeout(bindEditor._nt);
+    bindEditor._nt = setTimeout(() => { if (edId) refreshTile(edId); }, 400);
+  });
+  $('#edKey').addEventListener('keydown', e => {
+    if (e.key === 'Escape' || e.key === 'Tab') return;
+    e.preventDefault(); e.stopPropagation();
+    const t = T();
+    if (e.key === 'Backspace' || e.key === 'Delete') t.key = '';
+    else if (e.key.length === 1) t.key = e.key.toLowerCase();
+    else return;
+    $('#edKey').value = keyLabel(t.key);
+    keyMsg(); edChanged();
+    $('#edKey').blur();
+  });
+  $('#edReplace').addEventListener('click', () => {
+    const f = findTile(edId);
+    if (!f) return;
+    pickTarget = { set: f.set, slot: f.slot };
+    $('#filePick').click();
+  });
+  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); edChanged(); });
+  $('#edPreview').addEventListener('click', lsToggle);
+  armed($('#edDelete'), 'Confirmer la suppression', () => {
+    const f = findTile(edId);
+    if (!f) return;
+    stopVoice(f.tile.id, 0); paused.delete(f.tile.id);
+    f.set.tiles[f.slot] = null;
+    closeEditorFor(f.tile.id);
+    if (f.set === curSet()) renderTile(f.slot);
+    renderSetList(); save(); gcFiles();
+  });
+  document.querySelectorAll('.seg.tools button').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  $('#zoomIn').addEventListener('click', () => {
+    if (sel) {
+      const pad = (sel.b - sel.a) * 0.15; const t = T();
+      view = { from: Math.max(0, sel.a - pad), to: Math.min(t.duration, sel.b + pad) };
+      if (view.to - view.from < 0.05) zoom(1); else drawWave();
+    } else zoom(0.5);
+  });
+  $('#zoomOut').addEventListener('click', () => zoom(2));
+  $('#zoomAll').addEventListener('click', () => { view = null; drawWave(); });
+  $('#selTools').addEventListener('click', e => {
+    const b = e.target.closest('[data-op]');
+    if (!b || !sel) return;
+    const op = b.dataset.op;
+    if (op === 'play') {
+      const t = T();
+      if (preview && preview.tileId === t.id && preview.sel) { stopPreview(); return; }
+      playPreview(t, sel.a, sel.b);
+      return;
+    }
+    applyEdit(op);
+  });
+  $('#edUndo').addEventListener('click', () => undoEdit(false));
+  armed($('#edOrig'), 'Confirmer', () => undoEdit(true));
+
+  // Compression
+  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); });
+  $('#cPreset').addEventListener('change', e => {
+    const c = T().comp, p = COMP_PRESETS[e.target.value];
+    c.preset = e.target.value;
+    if (p) Object.assign(c, p);
+    if (!c.on) c.on = true;
+    compChanged(true);
+  });
+  const slider = (id, field) => $(id).addEventListener('input', e => {
+    const c = T().comp; c[field] = +e.target.value; c.preset = ''; compChanged(false);
+  });
+  slider('#cThr', 'threshold'); slider('#cRatio', 'ratio'); slider('#cAtt', 'attack');
+  slider('#cRel', 'release'); slider('#cMake', 'makeup');
+
+  // Forme d'onde
+  const cv = $('#edWave');
+  let drag = null;
+  const timeAt = e => {
+    const t = T(); const r = cv.getBoundingClientRect();
+    const { from, to } = getView(t);
+    return from + clamp((e.clientX - r.left) / r.width, 0, 1) * (to - from);
+  };
+  const setTrim = (which, time) => {
+    const t = T();
+    if (which === 'start') t.trimStart = clamp(time, 0, tileEnd(t) - 0.05);
+    else {
+      const e2 = clamp(time, (t.trimStart || 0) + 0.05, t.duration);
+      t.trimEnd = e2 >= t.duration - 0.005 ? 0 : e2;
+    }
+  };
+  cv.addEventListener('pointerdown', e => {
+    const t = T();
+    if (!t || !t.duration) return;
+    const time = timeAt(e);
+    cv.setPointerCapture(e.pointerId);
+    if (tool === 'trim') {
+      const which = Math.abs(time - (t.trimStart || 0)) <= Math.abs(time - tileEnd(t)) ? 'start' : 'end';
+      drag = { kind: 'trim', which };
+      setTrim(which, time);
+    } else {
+      drag = { kind: 'sel', anchor: time };
+      sel = null;
+    }
+    updateEditInfo(); drawWave();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const time = timeAt(e);
+    if (drag.kind === 'trim') setTrim(drag.which, time);
+    else sel = { a: Math.min(drag.anchor, time), b: Math.max(drag.anchor, time) };
+    updateEditInfo(); drawWave();
+  });
+  const up = () => {
+    if (!drag) return;
+    if (drag.kind === 'sel' && sel && sel.b - sel.a < 0.005) sel = null;
+    if (drag.kind === 'trim') edChanged();
+    drag = null;
+    updateEditInfo(); drawWave();
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => {
+    const t = T();
+    if (!t || !t.duration) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) { zoom(e.deltaY > 0 ? 1.25 : 0.8, timeAt(e)); return; }
+    if (!view) return;
+    const { from, to } = getView(t);
+    const span = to - from;
+    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / cv.clientWidth * span;
+    const f = clamp(from + d, 0, t.duration - span);
+    view = { from: f, to: f + span };
+    drawWave();
+  }, { passive: false });
+}
+
+// ---------- Panneau des sets ----------
+function fillSetPanel() {
+  const s = curSet();
+  if (document.activeElement !== $('#setName')) $('#setName').value = s.name;
+  $('#setCols').value = s.cols;
+  $('#setRows').value = s.rows;
+  $('#setDelete').disabled = state.sets.length < 2;
+  const hidden = s.tiles.filter((t, i) => t && i >= cellCount(s)).length;
+  $('#setHint').textContent = hidden
+    ? `${hidden} son(s) hors de la grille actuelle : agrandissez-la pour les retrouver.`
+    : `${cellCount(s)} cartouches. La grille s’agrandit seule quand on ajoute des sons.`;
+}
+function bindSetPanel() {
+  $('#setList').addEventListener('click', e => { const b = e.target.closest('.set-item'); if (b) goSet(+b.dataset.i); });
+  $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) goSet(+b.dataset.i); });
+  $('#addSet').addEventListener('click', () => {
+    state.sets.push(newSet('Set ' + (state.sets.length + 1)));
+    goSet(state.sets.length - 1);
+    $('#setName').focus(); $('#setName').select();
+  });
+  $('#setName').addEventListener('input', e => { curSet().name = e.target.value || 'Set'; save(); renderTabs(); renderSetList(); });
+  $('#setName').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+  const dims = () => {
+    const s = curSet();
+    s.cols = clamp(parseInt($('#setCols').value, 10) || s.cols, 1, MAX_COLS);
+    s.rows = clamp(parseInt($('#setRows').value, 10) || s.rows, 1, MAX_ROWS);
+    save(); renderGrid(); fillSetPanel();
+  };
+  $('#setCols').addEventListener('change', dims);
+  $('#setRows').addEventListener('change', dims);
+  $('#setFit').addEventListener('click', () => {
+    const s = curSet();
+    const used = s.tiles.reduce((m, t, i) => (t ? i + 1 : m), 0);
+    // grille la plus compacte qui garde tous les sons à leur place
+    let best = null;
+    for (let c = 1; c <= MAX_COLS; c++) {
+      const r = Math.max(1, Math.ceil(used / c));
+      if (r > MAX_ROWS) continue;
+      const score = c * r - used + Math.abs(c / r - 1.5) * 2;
+      if (!best || score < best.score) best = { c, r, score };
+    }
+    if (best) { s.cols = best.c; s.rows = best.r; save(); renderGrid(); fillSetPanel(); }
+  });
+  armed($('#setDelete'), 'Confirmer', () => {
+    if (state.sets.length < 2) return;
+    const s = curSet();
+    for (const t of s.tiles) if (t) { stopVoice(t.id, 0); paused.delete(t.id); if (t.id === edId) closeEditorFor(t.id); }
+    state.sets.splice(state.current, 1);
+    state.current = clamp(state.current, 0, state.sets.length - 1);
+    save(); render(); gcFiles();
+  });
+  $('#setDup').addEventListener('click', () => {
+    const s = curSet();
+    const copy = JSON.parse(JSON.stringify(s));
+    copy.id = uid();
+    copy.name = s.name + ' (copie)';
+    copy.tiles = copy.tiles.map(t => (t ? Object.assign(t, { id: uid() }) : null));
+    state.sets.splice(state.current + 1, 0, copy);
+    goSet(state.current + 1);
+  });
+}
+
+// ---------- Préférences : sorties audio, sauvegarde ----------
+const menuDlg = $('#menuDlg');
+const OUT_FIELDS = [['#outSel', 'outputId', '#outPick'], ['#cueSel', 'cueOutputId', '#cuePick']];
+async function fillOutputs() {
+  const hint = $('#outHint');
+  if (!CAN_SINK) {
+    for (const [id, , pick] of OUT_FIELDS) {
+      const s = $(id);
+      s.innerHTML = '<option>Sortie du système (non réglable ici)</option>';
+      s.disabled = true;
+      $(pick).hidden = true;
+    }
+    $('#permRow').hidden = true;
+    hint.textContent = 'Ce navigateur ne permet pas de choisir la carte son (Chrome, Edge et Firefox le permettent). Tout sort sur la sortie choisie dans Réglages Système › Son.';
+    return;
+  }
+  let devs = [];
+  try { devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); }
+  catch (e) { /* rien */ }
+  // Chrome ne donne la liste complète que pendant l'autorisation micro :
+  // on réutilise celle obtenue lors du dernier clic sur « Afficher les noms ».
+  const named = devs.filter(d => d.deviceId && d.label);
+  if (named.length < knownOutputs.length) devs = knownOutputs;
+  // On retire les entrées virtuelles « default » / « communications » et les doublons
+  const seen = new Set();
+  const real = devs.filter(d => {
+    if (!d.deviceId || d.deviceId === 'default' || d.deviceId === 'communications' || seen.has(d.deviceId)) return false;
+    seen.add(d.deviceId);
+    return true;
+  });
+  const opts = '<option value="">Sortie par défaut du système</option>' +
+    real.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Carte son ' + (i + 1))}</option>`).join('');
+  for (const [id, field, pick] of OUT_FIELDS) {
+    const s = $(id);
+    s.disabled = !outs[field];
+    s.innerHTML = opts;
+    if (state[field] && !seen.has(state[field])) {
+      const lbl = state[field + 'Label'] || 'Carte choisie';
+      s.insertAdjacentHTML('beforeend', `<option value="${esc(state[field])}">${esc(lbl)}${sinkBlocked.has(field) ? ' (à réautoriser)' : CAN_PICK ? '' : ' (non branchée)'}</option>`);
+    }
+    s.value = state[field] || '';
+    $(pick).hidden = !CAN_PICK || !outs[field];
+    $(pick).classList.toggle('primary', sinkBlocked.has(field));
+  }
+  const unnamed = !real.length || real.some(d => !d.label);
+  $('#permRow').hidden = CAN_PICK || (!unnamed && !sinkBlocked.size);
+  if (CAN_PICK && !SINK_CTX) {
+    hint.textContent = 'Firefox : cliquez « Choisir… » ; Firefox ouvre sa fenêtre de choix de la sortie. Il faut refaire ce choix à chaque ouverture de l’appli (sinon le son sort sur la sortie par défaut). Avec Firefox, une sortie choisie ajoute une petite latence ; Chrome ou Edge n’en ajoutent pas.';
+  } else {
+    hint.textContent = !real.length
+      ? 'Aucune carte son listée pour l’instant. Cliquez sur « Afficher les noms des cartes son » : le navigateur demande l’accès au micro, qui ne sert qu’à obtenir la liste.'
+      : unnamed
+        ? 'Les noms des cartes son sont masqués par le navigateur. Cliquez sur « Afficher les noms » (accès au micro demandé, il n’est pas utilisé).'
+        : 'Exemple : l’antenne sur une voie de la console, la pré-écoute sur le casque.';
+  }
+}
+async function storageHint() {
+  const el = $('#storageHint');
+  if (!persist) { el.textContent = 'Stockage indisponible ici : les sons seront perdus à la fermeture. Pensez à exporter.'; return; }
+  try {
+    const { usage } = await navigator.storage.estimate();
+    el.textContent = `Les sons sont conservés dans ce navigateur (${(usage / 1048576).toFixed(1)} Mo utilisés). Exportez régulièrement une sauvegarde.`;
+  } catch (e) { el.textContent = 'Les sons sont conservés dans ce navigateur. Exportez régulièrement une sauvegarde.'; }
+}
+function abToB64(ab) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1] || '');
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(new Blob([ab]));
+  });
+}
+function b64ToAb(b64) {
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+async function exportAll() {
+  try {
+    toast('Préparation de la sauvegarde…');
+    const files = {};
+    for (const id of usedFileIds()) {
+      const rec = await getFile(id);
+      if (rec) files[id] = { name: rec.name, type: rec.type, data: await abToB64(rec.data) };
+    }
+    const blob = new Blob([JSON.stringify({ app: 'cartouchier', version: 3, state, files })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `cartouchier-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) { console.warn(e); toast('Export impossible'); }
+}
+async function importFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || data.app !== 'cartouchier' || !data.state) throw new Error('format');
+    stopAll(0); stopPreview();
+    edId = null; sel = null; view = null;
+    buffers.clear(); failed.clear(); memFiles.clear();
+    if (persist) { try { await DB.clear('files'); } catch (e) { persist = false; } }
+    for (const [id, f] of Object.entries(data.files || {})) {
+      const rec = { name: f.name, type: f.type, data: b64ToAb(f.data) };
+      if (persist) { try { await DB.put('files', id, rec); continue; } catch (e) { persist = false; } }
+      memFiles.set(id, rec);
+    }
+    state = normalize(data.state);
+    master.gain.value = dbToGain(state.masterDb);
+    cueMaster.gain.value = dbToGain(state.cueDb);
+    syncMaster(); applyOutput(true); applyPanels(); applyOnairH();
+    save(); render(); fillEditor(); updateStatus(); menuDlg.close();
+    toast('Sauvegarde importée');
+    preload();
+  } catch (e) { console.warn(e); toast('Fichier de sauvegarde invalide'); }
+}
+function syncMaster() {
+  $('#masterVol').value = state.masterDb;
+  $('#masterOut').textContent = (state.masterDb > 0 ? '+' : '') + state.masterDb + ' dB';
+}
+function bindMenu() {
+  $('#menuBtn').addEventListener('click', () => {
+    $('#fadeAll').value = state.fadeAll;
+    $('#cueVol').value = state.cueDb;
+    $('#cueVolOut').textContent = fmtDb(state.cueDb);
+    fillOutputs(); storageHint();
+    menuDlg.showModal();
+  });
+  menuDlg.addEventListener('click', e => { if (e.target === menuDlg) menuDlg.close(); });
+  $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
+  for (const [id, field, pick] of OUT_FIELDS) {
+    $(id).addEventListener('change', e => {
+      state[field] = e.target.value;
+      const opt = e.target.selectedOptions[0];
+      state[field + 'Label'] = e.target.value && opt ? opt.textContent : '';
+      setSink(field, false); save();
+    });
+    // Firefox : fenêtre de choix de la sortie
+    $(pick).addEventListener('click', async () => {
+      try {
+        const d = await navigator.mediaDevices.selectAudioOutput(state[field] ? { deviceId: state[field] } : undefined);
+        state[field] = d.deviceId;
+        state[field + 'Label'] = d.label || 'Carte choisie';
+        save();
+        await setSink(field, false);
+        if (!sinkBlocked.has(field)) toast(`Sortie ${outs[field].name} : ${state[field + 'Label']}`);
+      } catch (e) {
+        if (e && e.name !== 'AbortError') toast('Choix de la sortie refusé ou annulé');
+      }
+      fillOutputs();
+    });
+  }
+  $('#cueVol').addEventListener('input', e => {
+    state.cueDb = +e.target.value;
+    $('#cueVolOut').textContent = fmtDb(state.cueDb);
+    cueMaster.gain.setTargetAtTime(dbToGain(state.cueDb), cueCtx.currentTime, 0.02);
+    save();
+  });
+  $('#outPerm').addEventListener('click', async () => {
+    let st = null;
+    try {
+      st = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // la liste est lue PENDANT que l'accès est ouvert (sinon Chrome la masque à nouveau,
+      // en particulier quand l'appli est ouverte comme fichier local)
+      const devs = (await navigator.mediaDevices.enumerateDevices())
+        .filter(d => d.kind === 'audiooutput' && d.deviceId && d.label);
+      if (devs.length) knownOutputs = devs.map(d => ({ deviceId: d.deviceId, label: d.label, kind: d.kind }));
+      if (!devs.length) toast('Le navigateur ne liste aucune carte son de sortie');
+    } catch (e) {
+      toast('Accès refusé par le navigateur : les noms des cartes son restent masqués');
+    } finally {
+      if (st) st.getTracks().forEach(tr => tr.stop());
+    }
+    for (const f of [...sinkBlocked]) await setSink(f, true);
+    fillOutputs();
+  });
+  try { navigator.mediaDevices.addEventListener('devicechange', () => { if (menuDlg.open) fillOutputs(); }); } catch (e) { /* rien */ }
+  $('#exportBtn').addEventListener('click', exportAll);
+  $('#importBtn').addEventListener('click', () => $('#importPick').click());
+  $('#importPick').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); });
+}
+
+// ---------- Interactions ----------
+function isTyping(el) {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  return el.tagName === 'INPUT' && /^(text|number|search|email|url|password)$/.test(el.type);
+}
+const heldKeys = new Map(); // touche -> cartouche en mode maintien
+function bindUI() {
+  // Clic court : lance le son (au relâchement). Clic-glisser : déplace la cartouche.
+  // Mode maintien : le son part dès l'appui et s'arrête au relâchement.
+  grid.addEventListener('pointerdown', e => {
+    wake();
+    const el = e.target.closest('.tile');
+    if (!el || e.button !== 0 || e.target.closest('.gear')) return;
+    const t = curSet().tiles[+el.dataset.i];
+    if (!t) return;
+    e.preventDefault();
+    if (document.activeElement && isTyping(document.activeElement)) document.activeElement.blur();
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, slot: +el.dataset.i, tile: t, el, drag: false, holdStarted: false };
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
+    if (t.hold && !editing) { triggerTile(t); press.holdStarted = true; }
+  });
+  window.addEventListener('pointermove', e => {
+    if (!press || e.pointerId !== press.id) return;
+    if (!press.drag) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 7) return;
+      startDrag();
+    }
+    moveDrag(e);
+  });
+  window.addEventListener('pointerup', e => {
+    if (!press || e.pointerId !== press.id) return;
+    const p = press;
+    if (p.drag) { dropDrag(e); return; }
+    press = null;
+    if (p.holdStarted) { releaseHold(p.tile); return; }
+    if (editing) openEditor(p.tile.id);
+    else triggerTile(p.tile);
+  });
+  window.addEventListener('pointercancel', e => {
+    if (!press || e.pointerId !== press.id) return;
+    if (press.holdStarted) releaseHold(press.tile);
+    endDrag();
+  });
+  grid.addEventListener('click', e => {
+    if (performance.now() < suppressClickUntil) return;
+    const el = e.target.closest('.tile');
+    if (!el) return;
+    const i = +el.dataset.i;
+    const t = curSet().tiles[i];
+    if (t && e.target.closest('.gear')) { openEditor(t.id); return; }
+    if (!t) { pickTarget = { set: curSet(), slot: i }; $('#filePick').click(); }
+  });
+  grid.addEventListener('contextmenu', e => {
+    const el = e.target.closest('.tile');
+    if (!el) return;
+    e.preventDefault();
+    const t = curSet().tiles[+el.dataset.i];
+    if (t) openEditor(t.id);
+  });
+  // Fichiers glissés depuis le Finder
+  grid.addEventListener('dragover', e => {
+    const el = e.target.closest('.tile');
+    if (!el) return;
+    e.preventDefault();
+    grid.querySelectorAll('.over').forEach(o => o !== el && o.classList.remove('over'));
+    el.classList.add('over');
+  });
+  grid.addEventListener('dragleave', e => {
+    const el = e.target.closest('.tile');
+    if (el && !el.contains(e.relatedTarget)) el.classList.remove('over');
+  });
+  grid.addEventListener('drop', e => {
+    const el = e.target.closest('.tile');
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    el.classList.remove('over');
+    if (e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files, +el.dataset.i);
+  });
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files, null);
+  });
+  $('#filePick').addEventListener('change', e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    const tg = pickTarget;
+    pickTarget = null;
+    if (!files.length) return;
+    addFiles(files, tg ? tg.slot : null, tg ? tg.set : null);
+  });
+
+  // Barre du haut
+  $('#leftToggle').addEventListener('click', () => togglePanel('left'));
+  $('#rightToggle').addEventListener('click', () => togglePanel('right'));
+  document.querySelectorAll('.side-close').forEach(b => b.addEventListener('click', () => togglePanel(b.dataset.close, false)));
+  $('#fadeAllBtn').addEventListener('click', () => { wake(); stopAll(state.fadeAll); });
+  $('#stopAllBtn').addEventListener('click', () => { wake(); stopAll(0); });
+  $('#editBtn').addEventListener('click', () => {
+    editing = !editing;
+    document.body.classList.toggle('editing', editing);
+    $('#editBtn').classList.toggle('on', editing);
+    renderGrid();
+  });
+  const mv = $('#masterVol');
+  mv.addEventListener('input', () => {
+    state.masterDb = +mv.value;
+    master.gain.setTargetAtTime(dbToGain(state.masterDb), ctx.currentTime, 0.02);
+    syncMaster(); save();
+  });
+  mv.addEventListener('change', () => mv.blur());
+  mv.addEventListener('dblclick', () => { mv.value = 0; mv.dispatchEvent(new Event('input')); });
+
+  // Ne pas laisser le focus sur un bouton (Espace / Entrée le relanceraient)
+  document.addEventListener('click', () => {
+    const a = document.activeElement;
+    if (a && (a.tagName === 'BUTTON' || (a.tagName === 'INPUT' && (a.type === 'range' || a.type === 'checkbox'))) && !a.closest('dialog')) a.blur();
+  });
+
+  // Clavier
+  window.addEventListener('keydown', e => {
+    if (menuDlg.open) return;
+    const tg = e.target;
+    if (isTyping(tg)) { if (e.key === 'Escape') tg.blur(); return; }
+    if (press && press.drag && e.key === 'Escape') { e.preventDefault(); endDrag(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    wake();
+    if (e.key === 'Escape') { e.preventDefault(); stopAll(e.shiftKey ? 0 : state.fadeAll); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (tg && tg.type === 'range') return;
+      e.preventDefault();
+      goSet(state.current + (e.key === 'ArrowLeft' ? -1 : 1));
+      return;
+    }
+    if (e.key.length !== 1) return;
+    const k = e.key.toLowerCase();
+    const s = curSet();
+    const n = cellCount(s);
+    for (let i = 0; i < n; i++) {
+      const t = s.tiles[i];
+      if (t && t.key === k) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (t.hold) heldKeys.set(k, t.id);
+        triggerTile(t);
+        return;
+      }
+    }
+  });
+  window.addEventListener('keyup', e => {
+    const k = (e.key || '').toLowerCase();
+    if (!heldKeys.has(k)) return;
+    releaseHold(tileById(heldKeys.get(k)));
+    heldKeys.delete(k);
+  });
+  window.addEventListener('blur', () => {
+    for (const id of heldKeys.values()) releaseHold(tileById(id));
+    heldKeys.clear();
+  });
+  window.addEventListener('beforeunload', e => {
+    if (voices.size) { e.preventDefault(); e.returnValue = ''; }
+  });
+  try { new ResizeObserver(redrawTileWaves).observe(grid); }
+  catch (e) { window.addEventListener('resize', redrawTileWaves); }
+  // Les enchaînements continuent même si l'onglet n'est pas au premier plan
+  setInterval(tickQueues, 40);
+}
+
+async function preload() {
+  const order = [curSet(), ...state.sets.filter(s => s !== curSet())];
+  for (const s of order) for (const t of s.tiles) {
+    if (t && t.fileId && !buffers.has(t.fileId)) { try { await loadBuffer(t.fileId); } catch (e) { /* rien */ } }
+  }
+}
+
+async function init() {
+  try {
+    const saved = await DB.get('kv', 'state');
+    if (saved && saved.sets && saved.sets.length) state = normalize(saved);
+  } catch (e) { console.warn(e); persist = false; }
+  if (window.innerWidth < 980) { state.ui.left = false; state.ui.right = false; }
+  initAudio();
+  bindUI(); bindEditor(); bindSetPanel(); bindMenu(); bindGrip();
+  syncMaster();
+  applyPanels(); applyOnairH();
+  render(); fillEditor(); renderPills(); updateStatus();
+  requestAnimationFrame(frame);
+  preload();
+  if (!window.__INLINE__ && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+init();
+}
+
+</script>
+</body>
+</html>
