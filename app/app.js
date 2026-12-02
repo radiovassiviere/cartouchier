@@ -199,11 +199,11 @@ function newTile(slot, cols) {
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
-  fxPresets: [],
+  fxPresets: [], skipSilence: false, silenceDb: -50,
   outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' },
 };
 function normalize(s) {
-  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], outputId: '', cueOutputId: '' }, s);
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], skipSilence: false, silenceDb: -50, outputId: '', cueOutputId: '' }, s);
   out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' }, s.ui || {});
   if (!Array.isArray(out.fxPresets)) out.fxPresets = [];
   out.sets = (s.sets || []).map(set => {
@@ -253,7 +253,34 @@ let dragView = null;   // { arr, keys, dest:Set }
 const tileAt = i => (dragView ? dragView.arr[i] : curSet().tiles[i]) || null;
 const slotOf = id => (dragView ? dragView.arr : curSet().tiles).findIndex(t => t && t.id === id);
 const tileEnd = t => (t.trimEnd > 0 ? t.trimEnd : t.duration);
-const tileLen = t => Math.max(0, tileEnd(t) - (t.trimStart || 0));
+// Silence de début (option globale) : la lecture démarre à l'arrivée réelle du son.
+// Le silence est détecté sur le fichier (premier échantillon au-dessus du seuil), avec 10 ms de marge.
+const silCache = new WeakMap();
+function leadSilence(buf, from) {
+  const db = state.silenceDb != null ? state.silenceDb : -50, thr = Math.pow(10, db / 20);
+  let m = silCache.get(buf);
+  if (!m) silCache.set(buf, (m = new Map()));
+  const k = from + '|' + db;
+  if (m.has(k)) return m.get(k);
+  const sr = buf.sampleRate, i0 = Math.max(0, Math.floor(from * sr));
+  let hit = buf.length;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = i0; i < hit; i++) if (d[i] > thr || d[i] < -thr) { hit = i; break; }
+  }
+  const r = hit >= buf.length ? from : Math.max(from, hit / sr - 0.01);   // son entièrement silencieux : on ne saute rien
+  m.set(k, r);
+  return r;
+}
+// Début effectif de lecture : point de début, ou arrivée du son si l'option est active
+function tileStart(t) {
+  const s = t.trimStart || 0;
+  if (!state.skipSilence) return s;
+  const buf = buffers.get(t.fileId);
+  if (!buf) return s;
+  return clamp(leadSilence(buf, s), s, Math.max(s, tileEnd(t) - 0.05));
+}
+const tileLen = t => Math.max(0, tileEnd(t) - tileStart(t));
 const tileName = t => (t ? t.name || stripExt(t.fileName) || 'Sans titre' : '');
 const stopFade = t => (t && t.stopMode === 'fade' ? (t.fadeOut || 0) : 0);
 
@@ -654,7 +681,7 @@ function startTile(t, opts = {}) {
     }
   }
   const now = Math.max(opts.when || 0, ctx.currentTime + 0.005);
-  const start = clamp(t.trimStart || 0, 0, buf.duration);
+  const start = clamp(tileStart(t), 0, buf.duration);
   const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
   let offset = start;
   let queue = opts.queue || [];
@@ -734,7 +761,7 @@ function liveSync(t, map) {
   const v = voices.get(t.id);
   const buf = v && buffers.get(t.fileId);
   if (!v || !buf || v.launched || !ctx) { renderPills(); return; }
-  const start = clamp(t.trimStart || 0, 0, buf.duration);
+  const start = clamp(tileStart(t), 0, buf.duration);
   const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
   const when = Math.max(ctx.currentTime + 0.01, v.startTime);
   const loop = !!t.loop && !listSetOf(t.id);
@@ -2306,9 +2333,9 @@ function lsPlay(from) {
   const t = edTile();
   if (!t || !buffers.has(t.fileId)) return;
   wake();
-  const start = t.trimStart || 0, end = tileEnd(t);
+  const lo = t.trimStart || 0, start = tileStart(t), end = tileEnd(t);
   let pos = from != null ? from : (lsCursor != null ? lsCursor : start);
-  if (pos < start || pos >= end - 0.02) pos = start;
+  if (pos < lo || pos >= end - 0.02) pos = start;
   if (lsTarget() === 'air') {
     const v = voices.get(t.id);
     const q = v ? v.queue : undefined;
@@ -2358,8 +2385,17 @@ function drawLsWave() {
   g.fillStyle = 'rgba(0,0,0,.6)';
   if (xs > 0) g.fillRect(0, 0, xs, H);
   if (xe < W) g.fillRect(xe, 0, W - xe, H);
+  // silence de début ignoré (option globale) : zone hachurée
+  const ts = tileStart(t), xk = X(ts);
+  if (xk > xs + 1) {
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(xs, 0, xk - xs, H);
+    g.fillStyle = 'rgba(245,180,0,.35)';
+    for (let x = xs - H; x < xk; x += 8 * dpr) { g.save(); g.beginPath(); g.rect(xs, 0, xk - xs, H); g.clip(); g.beginPath(); g.moveTo(x, H); g.lineTo(x + H, 0); g.lineTo(x + H + 2 * dpr, 0); g.lineTo(x + 2 * dpr, H); g.fill(); g.restore(); }
+  }
+  const silEl = $('#silInfo');
+  if (silEl) { silEl.hidden = !(ts > (t.trimStart || 0) + 0.001); silEl.textContent = `Silence de début ignoré : ${fmtPrecise(ts - (t.trimStart || 0))} (Préférences)`; }
   // curseur (blanc, pointillé) et tête de lecture (vert antenne, jaune pré-écoute)
-  const cur = lsCursor != null ? lsCursor : (t.trimStart || 0);
+  const cur = lsCursor != null ? lsCursor : ts;
   g.fillStyle = '#fff';
   for (let y = 0; y < H; y += 6 * dpr) g.fillRect(X(cur) - dpr / 2, y, dpr, 3 * dpr);
   g.beginPath(); g.moveTo(X(cur) - 5 * dpr, 0); g.lineTo(X(cur) + 5 * dpr, 0); g.lineTo(X(cur), 6 * dpr); g.fill();
@@ -3578,6 +3614,9 @@ function bindMenu() {
     $('#fadeAll').value = state.fadeAll;
     $('#xfade').value = state.xfade || 0;
     $('#endWarn').value = state.endWarn != null ? state.endWarn : 10;
+    $('#skipSil').checked = !!state.skipSilence;
+    $('#silDb').value = String(state.silenceDb != null ? state.silenceDb : -50);
+    $('#silDb').disabled = !state.skipSilence;
     $('#themeName').value = '';
     fillThemeUI();
     bkUI();
@@ -3588,6 +3627,9 @@ function bindMenu() {
   });
   menuDlg.addEventListener('click', e => { if (e.target === menuDlg) menuDlg.close(); });
   $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
+  const silChanged = () => { $('#silDb').disabled = !state.skipSilence; save(); render(); fillEditor(); renderPills(); };
+  $('#skipSil').addEventListener('change', e => { state.skipSilence = e.target.checked; silChanged(); });
+  $('#silDb').addEventListener('change', e => { state.silenceDb = +e.target.value; silChanged(); });
   $('#xfade').addEventListener('input', e => { state.xfade = clamp(+e.target.value || 0, 0, 20); save(); renderPills(); });
   for (const [id, field, pick] of OUT_FIELDS) {
     $(id).addEventListener('change', e => {
@@ -4387,7 +4429,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '29';
+const APP_VERSION = '30';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
