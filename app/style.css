@@ -241,6 +241,16 @@ body.left-open .tabs { display: none; }
 .side.left { width: var(--left-w); border-right: 1px solid var(--line); }
 .side.right { width: var(--right-w); border-left: 1px solid var(--line); }
 body.left-open .side.left, body.right-open .side.right { display: flex; }
+/* Poignées de redimensionnement des panneaux latéraux */
+.side-grip { display: none; flex: none; width: 0; position: relative; z-index: 6; }
+body.left-open .side-grip.left, body.right-open .side-grip.right { display: block; }
+.side-grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: -5px; width: 10px; cursor: ew-resize; touch-action: none; }
+.side-grip span {
+  position: absolute; top: 50%; left: -2px; width: 4px; height: 46px; transform: translateY(-50%);
+  border-radius: 2px; background: var(--line-hi); pointer-events: none; transition: background .12s, height .12s;
+}
+.side-grip:hover span, .side-grip.drag span { background: var(--accent); height: 70px; }
+body.resizing-x, body.resizing-x * { cursor: ew-resize !important; -webkit-user-select: none !important; user-select: none !important; }
 .side-head {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 12px; border-bottom: 1px solid var(--line);
@@ -529,6 +539,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   .side { position: absolute; top: 0; bottom: 0; z-index: 20; box-shadow: 0 0 40px rgba(0,0,0,.6); }
   .side.left { left: 0; }
   .side.right { right: 0; width: min(var(--right-w), 100vw); }
+  .side-grip { position: absolute; top: 0; bottom: 0; z-index: 21; }
+  .side-grip.left { left: min(var(--left-w), 100vw); }
+  .side-grip.right { right: min(var(--right-w), 100vw); }
   .status .hints { display: none; }
   .master { display: none; }
   .top { flex-wrap: wrap; }
@@ -1012,6 +1025,7 @@ body.dragging .tile:not(.empty) { transition: border-color .12s; }
 #eqBody.off .fx-graph, #limBody.off { opacity: .5; }
 .fx-graph { position: relative; height: 210px; border-radius: 8px; overflow: hidden; background: var(--well); border: 1px solid var(--line); touch-action: none; }
 .fx-graph.small { height: 120px; }
+.fx-graph.dyn { height: 190px; }
 .fx-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .eq-bands { display: flex; gap: 4px; }
 .eq-bands .eb {

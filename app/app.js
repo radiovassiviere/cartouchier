@@ -501,6 +501,8 @@ function wireChain(n, t) {
     if (m === 'comp' && t.comp && t.comp.on && live) {
       if (!n.comp) { n.comp = c.createDynamicsCompressor(); n.makeup = c.createGain(); }
       setCompParams(n, t, true);
+      n.compIn = cur;
+      if (n.anComp) cur.connect(n.anComp);
       to(n.comp); to(n.makeup);
     }
   }
@@ -555,6 +557,12 @@ function setFxParams(n, t) {
   setLimParams(n, t);
 }
 // Analyseurs pour le spectre (créés seulement quand l'onglet Effets les affiche)
+// Niveau à l'entrée du compresseur (vue défilante)
+function ensureCompTap(n) {
+  if (n.anComp) return;
+  n.anComp = n.ctx.createAnalyser(); n.anComp.fftSize = 2048;
+  if (n.compIn) try { n.compIn.connect(n.anComp); } catch (e) { /* rien */ }
+}
 function ensureAnalysers(n) {
   if (n.anOut) return;
   const mk = () => { const a = n.ctx.createAnalyser(); a.fftSize = 8192; a.smoothingTimeConstant = 0.75; a.minDecibels = -110; a.maxDecibels = 0; return a; };
@@ -569,7 +577,7 @@ function chainsOf(id) {
   return out;
 }
 function disconnectChain(n) {
-  const all = [n.src, n.fade, n.vol, n.out, n.comp, n.makeup, n.anIn, n.anOut, ...n.eq.flatMap(e => e.nodes)];
+  const all = [n.src, n.fade, n.vol, n.out, n.comp, n.makeup, n.anIn, n.anOut, n.anComp, ...n.eq.flatMap(e => e.nodes)];
   if (n.lim) all.push(n.lim.pre, n.lim.comp, n.lim.trim, n.lim.clip);
   for (const x of all) if (x) { try { x.disconnect(); } catch (e) { /* rien */ } }
 }
@@ -1593,6 +1601,51 @@ function bindGrip() {
   grip.addEventListener('pointercancel', up);
   grip.addEventListener('dblclick', () => { state.ui.onairH = state.ui.onairH > 100 ? 76 : 150; applyOnairH(); save(); redrawTileWaves(); });
 }
+// Largeur des panneaux latéraux (poignées entre panneau et grille)
+const PANEL_W = { left: { def: 230, min: 180, max: 480 }, right: { def: 380, min: 320, max: 760 } };
+function panelW(side) {
+  const p = PANEL_W[side];
+  const max = Math.min(p.max, Math.max(p.min, window.innerWidth - 320));
+  return clamp(Math.round(state.ui[side + 'W'] || p.def), p.min, max);
+}
+function applyPanelW() {
+  document.documentElement.style.setProperty('--left-w', panelW('left') + 'px');
+  document.documentElement.style.setProperty('--right-w', panelW('right') + 'px');
+}
+function redrawSide() {
+  drawEq.dirty = true;
+  requestAnimationFrame(() => { drawEq(); drawCompCurve(); drawLsWave(); drawWave(); fillEdSub(); });
+}
+function bindSideGrips() {
+  applyPanelW();
+  for (const side of ['left', 'right']) {
+    const grip = $('#' + side + 'Grip');
+    let drag = null;
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, w: panelW(side) };
+      grip.classList.add('drag');
+      document.body.classList.add('resizing-x');
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      state.ui[side + 'W'] = drag.w + (side === 'left' ? dx : -dx);
+      state.ui[side + 'W'] = panelW(side);
+      applyPanelW(); redrawSide();
+    });
+    const up = () => {
+      if (!drag) return;
+      drag = null; grip.classList.remove('drag'); document.body.classList.remove('resizing-x');
+      save(); redrawTileWaves(); redrawSide();
+    };
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+    grip.addEventListener('dblclick', () => { state.ui[side + 'W'] = PANEL_W[side].def; applyPanelW(); save(); redrawTileWaves(); redrawSide(); });
+  }
+  window.addEventListener('resize', applyPanelW);
+}
 function togglePanel(side, open) {
   state.ui[side] = open === undefined ? !state.ui[side] : open;
   if (side === 'right' && !state.ui.right) stopPreview();
@@ -2567,7 +2620,25 @@ function drawEq() {
   g.textAlign = 'start';
 }
 drawEq.dirty = true;
-// Courbe de transfert du compresseur (entrée −60…0 dB -> sortie)
+// Compresseur : vue défilante (niveau d'entrée en gris, réduction de gain en vert, seuil réglable)
+const dynHist = { id: null, lv: [], gr: [], buf: null };
+const DYN_MAX = 2000;
+const dynY = (db, H) => H * Math.pow(clamp(-db, 0, 60) / 60, 0.6);       // 0 dB en haut, −60 en bas
+const dynDb = (y, H) => -60 * Math.pow(clamp(y / H, 0, 1), 1 / 0.6);
+function dynSample(t, n) {
+  if (dynHist.id !== t.id) { dynHist.id = t.id; dynHist.lv = []; dynHist.gr = []; }
+  let lv = -120, gr = 0;
+  if (n && n.anComp && n.comp && t.comp.on && fxActive(t)) {
+    const a = n.anComp;
+    if (!dynHist.buf || dynHist.buf.length !== a.fftSize) dynHist.buf = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(dynHist.buf);
+    let m = 0; for (const x of dynHist.buf) { const v = Math.abs(x); if (v > m) m = v; }
+    lv = m > 0 ? 20 * Math.log10(m) : -120;
+    gr = Math.min(0, n.comp.reduction || 0);
+  }
+  dynHist.lv.push(lv); dynHist.gr.push(gr);
+  if (dynHist.lv.length > DYN_MAX) { dynHist.lv.splice(0, dynHist.lv.length - DYN_MAX); dynHist.gr.splice(0, dynHist.gr.length - DYN_MAX); }
+}
 function drawCompCurve() {
   const cv = $('#cCurve'), t = edTile();
   if (!cv || !t || !cv.offsetParent) return;
@@ -2575,29 +2646,52 @@ function drawCompCurve() {
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const g = cv.getContext('2d'), c = t.comp;
   g.clearRect(0, 0, W, H);
-  const line = cssv('--line') || '#333', mute = cssv('--mute') || '#999', ink = cssv('--ink') || '#fff', amber = cssv('--amber') || '#f5a524';
-  const X = d => ((d + 60) / 60) * W, Y = d => H - ((d + 60) / 60) * H;
-  g.strokeStyle = line; g.lineWidth = 1;
-  for (let d = -48; d < 0; d += 12) { g.beginPath(); g.moveTo(X(d) + 0.5, 0); g.lineTo(X(d) + 0.5, H); g.moveTo(0, Y(d) + 0.5); g.lineTo(W, Y(d) + 0.5); g.stroke(); }
-  g.setLineDash([3 * dpr, 3 * dpr]); g.strokeStyle = mute;
-  g.beginPath(); g.moveTo(X(-60), Y(-60)); g.lineTo(X(0), Y(0)); g.stroke();
-  g.strokeStyle = amber; g.beginPath(); g.moveTo(X(c.threshold), 0); g.lineTo(X(c.threshold), H); g.stroke();
-  g.setLineDash([]);
-  const T = c.threshold, R = c.ratio, Kn = c.knee;
-  const out = x => {
-    const d = x - T;
-    let y;
-    if (2 * d < -Kn) y = x;
-    else if (Kn > 0 && 2 * Math.abs(d) <= Kn) y = x + ((1 / R - 1) * Math.pow(d + Kn / 2, 2)) / (2 * Kn);
-    else y = T + d / R;
-    return y + c.makeup;
-  };
+  const line = cssv('--line') || '#333', mute = cssv('--mute') || '#999', ink = cssv('--ink') || '#fff', green = cssv('--green') || '#46d17a';
+  const Y = db => dynY(db, H);
+  // graduations
+  g.font = `${10 * dpr}px -apple-system, system-ui, sans-serif`; g.textBaseline = 'middle';
+  g.strokeStyle = line; g.fillStyle = mute; g.lineWidth = 1;
+  for (const db of [-5, -10, -20, -40]) {
+    const y = Math.round(Y(db)) + 0.5;
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.fillText(String(db), 4 * dpr, y - 7 * dpr);
+  }
+  g.fillText('0', 4 * dpr, 8 * dpr);
+  // historique : le plus récent à droite, 1 point par image et par pixel CSS
+  const same = dynHist.id === t.id;
+  const lv = same ? dynHist.lv : [], gr = same ? dynHist.gr : [];
+  const step = dpr, cnt = Math.min(lv.length, Math.ceil(W / step) + 1);
+  const x0 = W - (cnt - 1) * step;
+  if (cnt > 1) {
+    const off = lv.length - cnt;
+    g.beginPath(); g.moveTo(x0, H);
+    for (let i = 0; i < cnt; i++) g.lineTo(x0 + i * step, Y(lv[off + i]));
+    g.lineTo(W, H); g.closePath();
+    g.fillStyle = 'rgba(150,155,165,.30)'; g.fill();
+    g.strokeStyle = 'rgba(190,195,205,.55)'; g.lineWidth = dpr; g.stroke();
+    g.beginPath();
+    for (let i = 0; i < cnt; i++) { const x = x0 + i * step, y = Y(gr[off + i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.strokeStyle = c.on ? green : mute; g.lineWidth = 1.6 * dpr; g.stroke();
+  } else {
+    g.fillStyle = mute; g.textAlign = 'center';
+    g.fillText('Lancez l’écoute pour voir le signal', W / 2, H * 0.62);
+    g.textAlign = 'start';
+  }
+  // seuil
+  const ty = Math.round(Y(c.threshold)) + 0.5;
+  g.strokeStyle = c.on ? ink : mute; g.lineWidth = 1.5 * dpr;
+  g.beginPath(); g.moveTo(0, ty); g.lineTo(W, ty); g.stroke();
+  const lbl = `Seuil ${c.threshold} dB · ${c.ratio}:1`;
+  g.font = `600 ${11 * dpr}px -apple-system, system-ui, sans-serif`;
+  const tw = g.measureText(lbl).width + 16 * dpr, th = 18 * dpr, tx = (W - tw) / 2;
+  const by = clamp(ty - th / 2, 1, H - th - 1);
+  g.fillStyle = cssv('--well') || '#0b0c0e'; g.strokeStyle = c.on ? ink : mute; g.lineWidth = 1.2 * dpr;
   g.beginPath();
-  for (let i = 0; i <= 60; i++) { const x = -60 + i, y = out(x); if (i) g.lineTo(X(x), Y(y)); else g.moveTo(X(x), Y(y)); }
-  g.strokeStyle = c.on ? ink : mute; g.lineWidth = 2 * dpr; g.stroke();
-  g.fillStyle = mute; g.font = `${10 * dpr}px -apple-system, system-ui, sans-serif`; g.textBaseline = 'top';
-  g.fillText('entrée →', W - 52 * dpr, H - 14 * dpr);
-  g.fillText('sortie ↑', 4 * dpr, 4 * dpr);
+  if (g.roundRect) g.roundRect(tx, by, tw, th, th / 2); else g.rect(tx, by, tw, th);
+  g.fill(); g.stroke();
+  g.fillStyle = c.on ? ink : mute; g.textAlign = 'center';
+  g.fillText(lbl, W / 2, by + th / 2 + 0.5 * dpr);
+  g.textAlign = 'start';
 }
 function bindFx() {
   const T = () => edTile();
@@ -2754,6 +2848,32 @@ function bindFx() {
     b.q = clamp(Math.round(b.q * Math.pow(1.15, e.deltaY > 0 ? -1 : 1) * 100) / 100, 0.1, 18);
     edited(false);
   }, { passive: false });
+  // Compresseur : la ligne de seuil se fait glisser
+  const cc = $('#cCurve');
+  let tdrag = null;
+  const nearT = e => {
+    const t = T(); if (!t) return false;
+    const r = cc.getBoundingClientRect();
+    return Math.abs(e.clientY - r.top - dynY(t.comp.threshold, r.height)) < 14;
+  };
+  const setT = e => {
+    const t = T(), r = cc.getBoundingClientRect();
+    t.comp.threshold = clamp(Math.round(dynDb(e.clientY - r.top, r.height)), -60, 0);
+    t.comp.preset = '';
+    if (!t.comp.on) { t.comp.on = true; compChanged(true); renderPills(); } else compChanged(false);
+  };
+  cc.addEventListener('pointerdown', e => {
+    if (!nearT(e)) return;
+    e.preventDefault(); tdrag = e.pointerId;
+    try { cc.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
+  });
+  cc.addEventListener('pointermove', e => {
+    if (tdrag === e.pointerId) { setT(e); return; }
+    cc.style.cursor = nearT(e) ? 'ns-resize' : 'default';
+  });
+  const tend = e => { if (tdrag === e.pointerId) tdrag = null; };
+  cc.addEventListener('pointerup', tend);
+  cc.addEventListener('pointercancel', tend);
   // Limiteur
   $('#lOn').addEventListener('change', e => { fxOf(T()).lim.on = e.target.checked; fillFx(); fxChanged(true); });
   const lim = (id, field) => $(id).addEventListener('input', e => { fxOf(T()).lim[field] = +e.target.value; fillFx(); fxChanged(false); });
@@ -2765,6 +2885,11 @@ function fxFrame(t) {
   const live = n && fxActive(t);
   const fx = fxOf(t);
   if (state.ui.fxMod === 'eq' && (n || drawEq.dirty)) drawEq();
+  if (state.ui.fxMod === 'comp' && n) {
+    ensureCompTap(n);
+    dynSample(t, n);
+    drawCompCurve();
+  }
   const gr = (meter, out, st, node, on, unit) => {
     const r = live && on && node ? Math.min(0, node.reduction || 0) : null;
     $(meter).style.width = r == null ? '0' : clamp(-r / unit * 100, 0, 100) + '%';
@@ -4262,7 +4387,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '27';
+const APP_VERSION = '29';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -4292,7 +4417,7 @@ async function init() {
       navigator.keyboard.getLayoutMap().then(m => { layoutMap = m; renderGrid(); fillEditor(); }).catch(() => {});
     }
   } catch (e) { /* rien */ }
-  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindFx, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindFx, bindSideGrips, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }
