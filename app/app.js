@@ -1261,20 +1261,36 @@ const showAllRows = () => document.body.classList.contains('dragging') || docume
 function layoutRows() {
   if (isList()) { redrawTileWaves(); return; }
   if (layoutBusy || !tileEls.length) return;
-  const s = curSet(), cols = s.cols, rows = s.rows;
+  const s = curSet(), cols = s.cols, rows = s.rows, all = showAllRows();
   let vis = [];
   for (let r = 0; r < rows; r++) {
-    if (showAllRows()) { vis.push(r); continue; }
+    if (all) { vis.push(r); continue; }
     for (let c = 0; c < cols; c++) if (tileAt(r * cols + c)) { vis.push(r); break; }
   }
   if (!vis.length) vis = [...Array(rows).keys()];          // set vide : toute la grille
+  // Colonnes vides sur les bords masquées : les tuiles s'élargissent d'autant
+  // (les colonnes vides entre deux sons restent, pour garder les regroupements)
+  let c0 = 0, c1 = cols - 1;
+  if (!all) {
+    const used = c => { for (let r = 0; r < rows; r++) if (tileAt(r * cols + c)) return true; return false; };
+    while (c0 < c1 && !used(c0)) c0++;
+    while (c1 > c0 && !used(c1)) c1--;
+    if (!used(c0)) { c0 = 0; c1 = cols - 1; }               // set vide : toute la grille
+  }
+  const nCols = c1 - c0 + 1;
   const set = new Set(vis);
-  tileEls.forEach((el, i) => el.classList.toggle('row-hidden', !set.has(Math.floor(i / cols))));
+  tileEls.forEach((el, i) => {
+    const c = i % cols;
+    el.classList.toggle('row-hidden', !set.has(Math.floor(i / cols)) || c < c0 || c > c1);
+  });
+  grid.style.setProperty('--cols', nCols);
+  grid.classList.toggle('dense', nCols * vis.length > 36);
+  grid.classList.toggle('xdense', nCols * vis.length > 80);
   const cs = getComputedStyle(grid);
   const gap = parseFloat(cs.rowGap) || 10;
   const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const colW = (W - gap * (cols - 1)) / cols;
+  const colW = (W - gap * (nCols - 1)) / nCols;
   const fit = (H - gap * (vis.length - 1)) / vis.length;
   const rowH = Math.max(28, Math.min(fit, colW * 1.3));    // les tuiles grandissent sans s'étirer à l'excès
   grid.style.gridTemplateRows = `repeat(${vis.length}, ${Math.floor(rowH)}px)`;
@@ -4003,7 +4019,9 @@ function bindUI() {
     }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && bk.dirty) writeBackup(); });
-  try { new ResizeObserver(() => layoutRows()).observe(grid); }
+  // relayout à l'image suivante : évite une boucle quand la mise en page change la taille de la grille
+  let roPending = false;
+  try { new ResizeObserver(() => { if (roPending) return; roPending = true; requestAnimationFrame(() => { roPending = false; layoutRows(); }); }).observe(grid); }
   catch (e) { window.addEventListener('resize', redrawTileWaves); }
   // Les enchaînements continuent même si l'onglet n'est pas au premier plan
   setInterval(tickQueues, 40);
@@ -4429,7 +4447,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '30';
+const APP_VERSION = '31';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -4442,7 +4460,7 @@ function bootError(msg) {
   b.innerHTML = '<b>Le Cartouchier n’a pas pu démarrer complètement.</b> ' + esc(msg) +
     '<br>Essayez de recharger avec ⌘ + Maj + R. Si le problème reste, redéposez tous les fichiers du zip complet sur GitHub.';
 }
-window.addEventListener('error', e => bootError(`Erreur : ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+window.addEventListener('error', e => /ResizeObserver loop/.test(e.message || '') || bootError(`Erreur : ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
 async function init() {
   const htmlV = (document.querySelector('meta[name=app-version]') || {}).content;
   if (htmlV !== APP_VERSION) {
