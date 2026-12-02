@@ -437,8 +437,9 @@ function activeVoice(id) {
   for (const x of fading) if (x.tileId === id) f = x;
   return f;
 }
-function voicePos(v) {
-  const el = v.ctx.currentTime - v.startTime;
+function voicePos(v) { return posAt(v, v.ctx.currentTime); }
+function posAt(v, time) {
+  const el = time - v.startTime;
   if (el < 0) return v.offset;
   let p = v.offset + el;
   if (v.loop) {
@@ -509,24 +510,19 @@ function startTile(t, opts = {}) {
   if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
   else src.start(now, offset, end - offset);
   const fi = opts.fadeIn != null ? opts.fadeIn : (t.fadeIn || 0);
+  let fiEnd = 0;
   if (fi > 0 && (offset === start || opts.fadeIn != null)) {
     n.fade.gain.setValueAtTime(0, now);
     n.fade.gain.linearRampToValueAtTime(1, now + fi);
+    fiEnd = now + fi;
   } else n.fade.gain.setValueAtTime(1, now);
   if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
     const stopAt = now + (end - offset);
     const fs = Math.max(now + fi, stopAt - t.fadeOut);
     if (fs < stopAt) { n.fade.gain.setValueAtTime(1, fs); n.fade.gain.linearRampToValueAtTime(0, stopAt); }
   }
-  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop: t.loop, queue, launched: false });
-  src.onended = () => {
-    if (voices.get(t.id) === voice) {          // fin naturelle
-      voices.delete(t.id);
-      if (!voice.launched && voice.queue.length) advanceQueue(voice);
-      refreshTile(t.id); voicesChanged();
-    }
-    disconnectChain(voice);
-  };
+  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop: t.loop, queue, launched: false, fiEnd });
+  src.onended = () => voiceEnded(voice);
   const old = voices.get(t.id);
   if (old && old !== voice) { // même son déjà en cours (ex. mis en file après lui-même)
     try { old.src.onended = () => disconnectChain(old); } catch (e) { /* rien */ }
@@ -535,6 +531,68 @@ function startTile(t, opts = {}) {
   refreshTile(t.id);
   voicesChanged();
   return voice;
+}
+
+function voiceEnded(voice) {
+  if (voices.get(voice.tileId) === voice) {          // fin naturelle
+    voices.delete(voice.tileId);
+    if (!voice.launched && voice.queue.length) advanceQueue(voice);
+    refreshTile(voice.tileId); voicesChanged();
+  }
+  disconnectChain(voice);
+}
+// Réglages modifiés pendant la lecture : le son à l'antenne suit en direct
+// (boucle, début/fin, fondu de fin, fichier édité…). `map` convertit l'ancienne
+// position de lecture en nouvelle (ex. après une coupe dans le fichier).
+function liveSync(t, map) {
+  if (!t) return;
+  if (map && paused.has(t.id)) paused.set(t.id, map(paused.get(t.id)));
+  const v = voices.get(t.id);
+  const buf = v && buffers.get(t.fileId);
+  if (!v || !buf || v.launched || !ctx) { renderPills(); return; }
+  const start = clamp(t.trimStart || 0, 0, buf.duration);
+  const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
+  const when = Math.max(ctx.currentTime + 0.01, v.startTime);
+  let pos = posAt(v, when);
+  if (map) pos = map(pos);
+  pos = clamp(pos, 0, buf.duration);
+  if (t.loop) { if (pos >= end) pos = start; }
+  else if (pos >= end - 0.01) {   // la nouvelle fin est déjà dépassée : le son s'arrête
+    stopVoice(t.id, Math.min(stopFade(t), 0.3), true);
+    return;
+  }
+  // nouvelle source, calée à l'échantillon près sur l'ancienne
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(v.fade);
+  if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(when, pos); }
+  else src.start(when, pos, end - pos);
+  const old = v.src;
+  old.onended = () => { try { old.disconnect(); } catch (e) { /* rien */ } };
+  try { old.stop(when); } catch (e) { /* rien */ }
+  Object.assign(v, { src, startTime: when, offset: pos, start, end, loop: !!t.loop });
+  src.onended = () => voiceEnded(v);
+  // enveloppe : fin du fondu d'entrée éventuel, puis fondu de fin recalculé
+  const g = v.fade.gain;
+  if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(when);
+  else { const cur = g.value; g.cancelScheduledValues(when); g.setValueAtTime(cur, when); }
+  const up = Math.max(v.fiEnd || 0, when + 0.03);
+  g.linearRampToValueAtTime(1, up);
+  if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+    const stopAt = when + (end - pos);
+    const fs = Math.max(up, stopAt - t.fadeOut);
+    if (fs < stopAt) { g.setValueAtTime(1, fs); g.linearRampToValueAtTime(0, stopAt); }
+  }
+  refreshTile(t.id);
+  renderPills();
+}
+// Solo activé pendant la lecture : les autres sons s'effacent
+function applySolo(t) {
+  if (!t || !t.solo || !voices.has(t.id)) return;
+  for (const id of [...voices.keys()]) {
+    if (id === t.id) continue;
+    stopVoice(id, Math.max(stopFade(tileById(id)), 0.05));
+  }
 }
 
 // advance = true : un arrêt manuel passe au son suivant de la file
@@ -1496,7 +1554,10 @@ async function applyEdit(op) {
   let nb;
   try { nb = editBuffer(buf, op, sel.a, sel.b); }
   catch (e) { toast('Sélection trop longue ou trop courte pour cette opération'); return; }
-  stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
+  stopPreview();
+  const a = sel.a, b = sel.b;
+  const map = op === 'cut' ? (x => (x <= a ? x : x >= b ? x - (b - a) : a))
+    : op === 'keep' ? (x => x - a) : null;
   const fileId = await putFile({ name: stripExt(t.fileName) + ' (édité).wav', type: 'audio/wav', data: encodeWav(nb) });
   buffers.set(fileId, nb);
   t.history = [...(t.history || []), t.fileId].slice(-20);
@@ -1514,6 +1575,7 @@ async function applyEdit(op) {
   if (t.trimEnd >= t.duration - 0.005) t.trimEnd = 0;
   if (t.trimStart >= tileEnd(t) - 0.05) t.trimStart = 0;
   view = null;
+  liveSync(t, map || (x => x));
   save(); gcFiles();
   refreshTile(t.id); fillEditor();
 }
@@ -1523,12 +1585,13 @@ async function undoEdit(toOriginal) {
   const target = toOriginal ? t.history[0] : t.history[t.history.length - 1];
   try {
     const buf = await loadBuffer(target);
-    stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
+    stopPreview();
     t.history = toOriginal ? [] : t.history.slice(0, -1);
     t.fileId = target;
     t.duration = buf.duration;
     t.trimStart = 0; t.trimEnd = 0;
     sel = null; view = null;
+    liveSync(t);
     save(); gcFiles(); refreshTile(t.id); fillEditor();
   } catch (e) { toast('Version précédente introuvable'); }
 }
@@ -1608,6 +1671,7 @@ function segSet(id, val) {
   document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
 }
 function edChanged() { save(); if (edId) refreshTile(edId); }
+function liveChanged() { edChanged(); liveSync(edTile()); }
 function renderSwatches() {
   const t = edTile();
   const cur = t ? t.color.toLowerCase() : '';
@@ -1921,10 +1985,10 @@ function bindEditor() {
     fillNorm(); volChanged(); edChanged();
   });
   // Comportement : boutons-icônes
-  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); });
-  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); });
-  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); edChanged(); });
-  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); });
+  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); renderPills(); });
+  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); applySolo(t); renderPills(); });
+  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); liveChanged(); });
+  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); renderPills(); });
   // Écoute
   $('#lsTarget').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1963,11 +2027,11 @@ function bindEditor() {
     const t = T();
     t.stopMode = b.dataset.v;
     if (t.stopMode === 'fade' && !(t.fadeOut > 0)) t.fadeOut = 1.5;
-    fillEditor(); edChanged();
+    fillEditor(); liveChanged();
   });
-  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; edChanged(); });
+  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; liveChanged(); });
   $('#edFadeIn').addEventListener('input', e => { T().fadeIn = clamp(+e.target.value || 0, 0, 30); edChanged(); });
-  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); edChanged(); });
+  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); liveChanged(); });
   $('#edNotes').addEventListener('input', e => {
     T().notes = e.target.value;
     $('#notesTab').classList.toggle('has', !!e.target.value.trim());
@@ -1992,7 +2056,7 @@ function bindEditor() {
     pickTarget = { set: f.set, slot: f.slot };
     $('#filePick').click();
   });
-  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); edChanged(); });
+  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); liveChanged(); });
   $('#edPreview').addEventListener('click', lsToggle);
   armed($('#edDelete'), 'Confirmer la suppression', () => {
     const f = findTile(edId);
@@ -2029,7 +2093,7 @@ function bindEditor() {
   armed($('#edOrig'), 'Confirmer', () => undoEdit(true));
 
   // Compression
-  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); });
+  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); renderPills(); });
   $('#cPreset').addEventListener('change', e => {
     const c = T().comp, p = COMP_PRESETS[e.target.value];
     c.preset = e.target.value;
@@ -2084,7 +2148,7 @@ function bindEditor() {
   const up = () => {
     if (!drag) return;
     if (drag.kind === 'sel' && sel && sel.b - sel.a < 0.005) sel = null;
-    if (drag.kind === 'trim') edChanged();
+    if (drag.kind === 'trim') liveChanged();
     drag = null;
     updateEditInfo(); drawWave();
   };
