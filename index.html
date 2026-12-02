@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="21">
-<link rel="stylesheet" href="app/style.css?v=22">
+<meta name="app-version" content="23">
+<link rel="stylesheet" href="app/style.css?v=23">
 </head>
 <body>
 <header class="top">
@@ -40,6 +40,9 @@
       <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>
     </button>
     <span class="tb-sep"></span>
+    <button id="viewBtn" class="ibtn" title="Liste de lecture : afficher ce set en liste (sons dans l'ordre, curseur, Espace = suivant). Recliquer pour revenir au cartouchier." aria-label="Liste de lecture" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path class="fill" d="M3 4.5v3l2.5-1.5zM3 10.5v3l2.5-1.5zM3 16.5v3l2.5-1.5z"/></svg>
+    </button>
     <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
       <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
     </button>
@@ -66,6 +69,12 @@
     <section class="side-sec">
       <h3>Set affiché</h3>
       <label class="row">Nom <input id="setName" type="text" autocomplete="off"></label>
+      <div class="row">Affichage
+        <div class="seg" id="setView" role="group" aria-label="Affichage du set">
+          <button type="button" data-v="grid" title="Cartouchier : grille de cartouches">Grille</button>
+          <button type="button" data-v="list" title="Liste de lecture : sons dans l'ordre, lancés un par un (Espace)">Liste</button>
+        </div>
+      </div>
       <div class="row pair">
         <label>Colonnes <input id="setCols" type="number" min="1" max="16"></label>
         <label>Lignes <input id="setRows" type="number" min="1" max="16"></label>
@@ -335,6 +344,7 @@
       <li>Les 4 premières lignes de la grille : rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; lignes 5 à 8 : les mêmes touches avec <kbd>⌥</kbd></li>
       <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
       <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
+      <li>Liste de lecture : <kbd>Espace</kbd> ou <kbd>Entrée</kbd> lance le son suivant · <kbd>↑</kbd> <kbd>↓</kbd> déplacent le curseur · clic sur le numéro : placer le curseur · glisser une ligne : changer l'ordre</li>
       <li>Glisser une cartouche : la déplacer (échange avec une case pleine) · avec <kbd>⌥</kbd> : la copier · sur un set : l'y copier (avec <kbd>⌘</kbd> : l'y déplacer)</li>
       <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
       <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
@@ -348,6 +358,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=22"></script>
+<script src="app/app.js?v=23"></script>
 </body>
 </html>
