@@ -134,6 +134,58 @@ let persist = true;
 // cursor : son en cours ou prochain son · played : sons déjà joués
 function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [], view: 'grid', playMode: 'queued', xfade: 0, cursor: null, played: [] }; }
 function defaultComp() { return Object.assign({ on: false, preset: 'voice' }, COMP_PRESETS.voice); }
+// ---------- Effets (EQ, limiteur) : données ----------
+// Bandes d'EQ : coupe-bas, plateau grave, 3 cloches, plateau aigu, coupe-haut
+const EQ_TYPES = [
+  ['highpass', 'Coupe-bas'], ['lowshelf', 'Plateau grave'], ['peaking', 'Cloche'],
+  ['notch', 'Coupe-bande'], ['highshelf', 'Plateau aigu'], ['lowpass', 'Coupe-haut'],
+];
+const EQ_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#38d9a9', '#4dabf7', '#b197fc'];
+const EQ_FLAT = [
+  { on: false, type: 'highpass', freq: 80, gain: 0, q: 0.71, slope: 12 },
+  { on: true, type: 'lowshelf', freq: 120, gain: 0, q: 0.71 },
+  { on: true, type: 'peaking', freq: 400, gain: 0, q: 1 },
+  { on: true, type: 'peaking', freq: 1500, gain: 0, q: 1 },
+  { on: true, type: 'peaking', freq: 4000, gain: 0, q: 1 },
+  { on: true, type: 'highshelf', freq: 9000, gain: 0, q: 0.71 },
+  { on: false, type: 'lowpass', freq: 16000, gain: 0, q: 0.71, slope: 12 },
+];
+// Préréglages d'EQ : modifications par rapport à l'EQ plat (indice de bande -> réglages)
+const EQ_PRESETS = {
+  flat:     { name: 'Plat', b: {} },
+  voice:    { name: 'Voix parlée', b: { 0: { on: true, freq: 90, slope: 24 }, 2: { freq: 300, gain: -2.5, q: 1.2 }, 4: { freq: 3500, gain: 3, q: 0.9 }, 5: { freq: 10000, gain: 2 } } },
+  warm:     { name: 'Voix chaude', b: { 0: { on: true, freq: 70 }, 1: { freq: 150, gain: 2.5 }, 3: { freq: 2500, gain: -1.5, q: 1.4 }, 5: { freq: 9000, gain: -1.5 } } },
+  presence: { name: 'Présence / clarté', b: { 0: { on: true, freq: 100 }, 2: { freq: 250, gain: -3, q: 1 }, 4: { freq: 5000, gain: 4, q: 0.8 }, 5: { freq: 12000, gain: 3 } } },
+  phone:    { name: 'Téléphone', b: { 0: { on: true, freq: 300, slope: 24 }, 3: { freq: 1500, gain: 4, q: 0.8 }, 6: { on: true, freq: 3400, slope: 24 } } },
+  mud:      { name: 'Enlever le grave boueux', b: { 0: { on: true, freq: 80 }, 2: { freq: 220, gain: -4, q: 1.3 }, 3: { freq: 500, gain: -2, q: 1.4 } } },
+  bed:      { name: 'Tapis sous la voix', b: { 0: { on: true, freq: 60 }, 3: { freq: 2000, gain: -5, q: 0.7 }, 4: { freq: 4000, gain: -3, q: 0.8 } } },
+};
+function eqPreset(key) {
+  const p = EQ_PRESETS[key] || EQ_PRESETS.flat;
+  return EQ_FLAT.map((b, i) => Object.assign({}, b, p.b[i] || {}));
+}
+function defaultEq() { return { on: false, preset: 'flat', bands: eqPreset('flat') }; }
+function defaultLim() { return { on: false, ceiling: -1, drive: 0, release: 100 }; }
+function defaultFx() { return { order: ['eq', 'comp'], eq: defaultEq(), lim: defaultLim() }; }
+function normFx(f) {
+  f = f || {};
+  const out = defaultFx();
+  if (Array.isArray(f.order) && f.order.length === 2 && f.order.includes('eq') && f.order.includes('comp')) out.order = f.order.slice();
+  if (f.eq) {
+    out.eq.on = !!f.eq.on; out.eq.preset = f.eq.preset || '';
+    if (Array.isArray(f.eq.bands)) out.eq.bands = EQ_FLAT.map((b, i) => Object.assign({}, b, f.eq.bands[i] || {}));
+  }
+  if (f.lim) Object.assign(out.lim, f.lim);
+  return out;
+}
+// Préréglages de chaîne complète (EQ + compression + limiteur)
+const FX_PRESETS = {
+  none:   { name: 'Aucun effet', eq: null, comp: null, lim: null },
+  voice:  { name: 'Voix parlée', eq: 'voice', comp: 'voice', lim: -1 },
+  phone:  { name: 'Voix téléphone', eq: 'phone', comp: 'radio', lim: -1 },
+  jingle: { name: 'Jingle percutant', eq: 'presence', comp: 'radio', lim: -0.5 },
+  bed:    { name: 'Tapis musical (sous la voix)', eq: 'bed', comp: 'light', lim: -3 },
+};
 function newTile(slot, cols) {
   return {
     id: uid(), name: '', color: COLORS[7],
@@ -141,23 +193,26 @@ function newTile(slot, cols) {
     volDb: 0, normDb: 0, loop: false, solo: false, hold: false, mode: 'toggle',
     stopMode: 'cut', fadeIn: 0, fadeOut: 1.5, fadeAtEnd: false,
     trimStart: 0, trimEnd: 0, key: defaultKey(slot, cols),
-    comp: defaultComp(),
+    comp: defaultComp(), fx: defaultFx(),
   };
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
-  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' },
+  fxPresets: [],
+  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' },
 };
 function normalize(s) {
-  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], outputId: '', cueOutputId: '' }, s);
-  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], outputId: '', cueOutputId: '' }, s);
+  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' }, s.ui || {});
+  if (!Array.isArray(out.fxPresets)) out.fxPresets = [];
   out.sets = (s.sets || []).map(set => {
     const ns = Object.assign(newSet(set.name || 'Set'), set);
     ns.tiles = (set.tiles || []).map((t, i) => {
       if (!t) return null;
       const nt = Object.assign(newTile(i, ns.cols), t);
       nt.comp = Object.assign(defaultComp(), t.comp || {});
+      nt.fx = normFx(t.fx);
       nt.history = Array.isArray(t.history) ? t.history : [];
       nt.key = legacyKey(t.key);      // anciens raccourcis (lettre) -> position de touche
       if (!t.stopMode) {            // anciennes sauvegardes
@@ -393,24 +448,74 @@ const paused = new Map();   // tileId -> position (s)
 const pausedQueues = new Map(); // tileId -> file d'attente conservée pendant la pause
 let preview = null;         // pré-écoute depuis le panneau de réglages
 
-// Chaîne : source -> fondu -> [compresseur -> compensation] -> volume -> sortie
+// Chaîne : source -> fondu -> [EQ] / [compresseur -> compensation] (ordre réglable)
+//          -> volume -> [limiteur] -> sortie
+// Le bouton « Comparer » (A/B) contourne tous les effets d'un son, le temps de l'écoute.
+let abBypass = null;   // id du son dont les effets sont contournés
+const fxOf = t => (t.fx || (t.fx = defaultFx()));
+const fxActive = t => !!t && abBypass !== t.id;
 function makeChain(t, c, dest) {
-  const n = { ctx: c, fade: c.createGain(), vol: c.createGain(), comp: null, makeup: null };
+  const n = { ctx: c, fade: c.createGain(), vol: c.createGain(), out: c.createGain(), comp: null, makeup: null, eq: [], eqSig: '', lim: null };
   n.vol.gain.value = dbToGain((t.volDb || 0) + (t.normDb || 0));
-  n.vol.connect(dest);
+  n.out.connect(dest);
   wireChain(n, t);
   return n;
 }
+// Nombre de filtres pour une bande (coupe-bas / coupe-haut 24 dB/oct : deux filtres en série)
+const bandStages = b => ((b.type === 'highpass' || b.type === 'lowpass') && b.slope === 24 ? 2 : 1);
+// Q des filtres coupe-bas / coupe-haut : Butterworth (en dB, comme l'attend Web Audio)
+const BW_Q = { 12: [-3.01], 24: [-5.33, 2.32] };
+function bandQ(b, i) {
+  if (b.type === 'highpass' || b.type === 'lowpass') return BW_Q[b.slope === 24 ? 24 : 12][i];
+  return b.q;
+}
+function setBandNodes(nodes, b, c, now) {
+  const at = c.currentTime;
+  const set = (p, v) => (now ? p.setValueAtTime(v, at) : p.setTargetAtTime(v, at, 0.015));
+  nodes.forEach((f, i) => {
+    if (f.type !== b.type) f.type = b.type;
+    set(f.frequency, clamp(b.freq, 10, c.sampleRate / 2 - 100));
+    set(f.gain, b.gain || 0);
+    set(f.Q, bandQ(b, i));
+  });
+}
 function wireChain(n, t) {
-  try { n.fade.disconnect(); } catch (e) { /* rien */ }
-  if (n.comp) { try { n.comp.disconnect(); n.makeup.disconnect(); } catch (e) { /* rien */ } }
-  if (t.comp && t.comp.on) {
-    if (!n.comp) { n.comp = n.ctx.createDynamicsCompressor(); n.makeup = n.ctx.createGain(); }
-    setCompParams(n, t, true);
-    n.fade.connect(n.comp); n.comp.connect(n.makeup); n.makeup.connect(n.vol);
-  } else {
-    n.fade.connect(n.vol);
+  const fx = fxOf(t), c = n.ctx, live = fxActive(t);
+  const all = [n.fade, n.vol, ...n.eq.flatMap(e => e.nodes)];
+  if (n.comp) all.push(n.comp, n.makeup);
+  if (n.lim) all.push(n.lim.pre, n.lim.comp, n.lim.trim, n.lim.clip);
+  for (const x of all) { try { x.disconnect(); } catch (e) { /* rien */ } }
+  if (n.anIn) try { n.fade.connect(n.anIn); } catch (e) { /* rien */ }
+  // EQ : on ne recrée les filtres que si la structure change (bandes actives, types, pentes)
+  const bands = fx.eq.bands;
+  const sig = bands.map(b => (b.on ? b.type + bandStages(b) : '-')).join();
+  if (sig !== n.eqSig) {
+    n.eq = bands.map((b, i) => (b.on ? { i, nodes: Array.from({ length: bandStages(b) }, () => c.createBiquadFilter()) } : null)).filter(Boolean);
+    n.eqSig = sig;
   }
+  n.eq.forEach(e => setBandNodes(e.nodes, bands[e.i], c, true));
+  let cur = n.fade;
+  const to = x => { cur.connect(x); cur = x; };
+  for (const m of fx.order) {
+    if (m === 'eq' && fx.eq.on && live) n.eq.forEach(e => e.nodes.forEach(to));
+    if (m === 'comp' && t.comp && t.comp.on && live) {
+      if (!n.comp) { n.comp = c.createDynamicsCompressor(); n.makeup = c.createGain(); }
+      setCompParams(n, t, true);
+      n.compIn = cur;
+      if (n.anComp) cur.connect(n.anComp);
+      to(n.comp); to(n.makeup);
+    }
+  }
+  to(n.vol);
+  if (fx.lim.on && live) {
+    if (!n.lim) {
+      n.lim = { pre: c.createGain(), comp: c.createDynamicsCompressor(), trim: c.createGain(), clip: c.createWaveShaper(), ceil: null };
+      n.lim.clip.oversample = '4x';
+    }
+    setLimParams(n, t, true);
+    to(n.lim.pre); to(n.lim.comp); to(n.lim.trim); to(n.lim.clip);
+  }
+  cur.connect(n.out);
 }
 function setCompParams(n, t, now) {
   if (!n.comp) return;
@@ -423,6 +528,47 @@ function setCompParams(n, t, now) {
   set(n.comp.release, c.release / 1000);
   set(n.makeup.gain, dbToGain(c.makeup));
 }
+// Limiteur : gain d'entrée -> compresseur rapide (ratio 20, avec anticipation de 6 ms)
+// -> correction du gain automatique du compresseur Web Audio -> écrêteur de sécurité au plafond
+function setLimParams(n, t, now) {
+  if (!n.lim) return;
+  const l = fxOf(t).lim, L = n.lim, at = n.ctx.currentTime;
+  const set = (p, v) => (now ? p.setValueAtTime(v, at) : p.setTargetAtTime(v, at, 0.02));
+  const ceil = clamp(l.ceiling, -24, 0);
+  set(L.pre.gain, dbToGain(l.drive || 0));
+  set(L.comp.threshold, ceil - 0.5);
+  set(L.comp.knee, 0);
+  set(L.comp.ratio, 20);
+  set(L.comp.attack, 0.001);
+  set(L.comp.release, clamp(l.release, 10, 1000) / 1000);
+  // le compresseur Web Audio ajoute un gain de compensation : (1/gain à 0 dBFS)^0.6
+  const full = (ceil - 0.5) * (1 - 1 / 20);
+  set(L.trim.gain, Math.pow(10, (0.6 * full) / 20));
+  if (L.ceil !== ceil) {
+    const g = Math.pow(10, ceil / 20), N = 4097, curve = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1; curve[i] = clamp(x, -g, g); }
+    L.clip.curve = curve; L.ceil = ceil;
+  }
+}
+function setFxParams(n, t) {
+  const bands = fxOf(t).eq.bands;
+  n.eq.forEach(e => setBandNodes(e.nodes, bands[e.i], n.ctx, false));
+  setCompParams(n, t);
+  setLimParams(n, t);
+}
+// Analyseurs pour le spectre (créés seulement quand l'onglet Effets les affiche)
+// Niveau à l'entrée du compresseur (vue défilante)
+function ensureCompTap(n) {
+  if (n.anComp) return;
+  n.anComp = n.ctx.createAnalyser(); n.anComp.fftSize = 2048;
+  if (n.compIn) try { n.compIn.connect(n.anComp); } catch (e) { /* rien */ }
+}
+function ensureAnalysers(n) {
+  if (n.anOut) return;
+  const mk = () => { const a = n.ctx.createAnalyser(); a.fftSize = 8192; a.smoothingTimeConstant = 0.75; a.minDecibels = -110; a.maxDecibels = 0; return a; };
+  n.anIn = mk(); n.anOut = mk();
+  n.fade.connect(n.anIn); n.out.connect(n.anOut);
+}
 function chainsOf(id) {
   const out = [];
   const v = voices.get(id);
@@ -431,7 +577,9 @@ function chainsOf(id) {
   return out;
 }
 function disconnectChain(n) {
-  try { n.src.disconnect(); n.fade.disconnect(); n.vol.disconnect(); if (n.comp) { n.comp.disconnect(); n.makeup.disconnect(); } } catch (e) { /* rien */ }
+  const all = [n.src, n.fade, n.vol, n.out, n.comp, n.makeup, n.anIn, n.anOut, n.anComp, ...n.eq.flatMap(e => e.nodes)];
+  if (n.lim) all.push(n.lim.pre, n.lim.comp, n.lim.trim, n.lim.clip);
+  for (const x of all) if (x) { try { x.disconnect(); } catch (e) { /* rien */ } }
 }
 function activeVoice(id) {
   const v = voices.get(id);
@@ -1114,7 +1262,8 @@ function tileFlags(t) {
   if (t.loop) f.push(['⟳', 'Boucle']);
   if (t.solo) f.push(['S', 'Solo']);
   if (t.stopMode === 'fade') f.push(['◢', `Arrêt en fondu (${t.fadeOut} s)`]);
-  if (t.comp && t.comp.on) f.push(['C', 'Compression']);
+  const fl = fxList(t);
+  if (fl.length) f.push(['ƒ', 'Effets : ' + fl.join(', ')]);
   if (t.notes && t.notes.trim()) f.push(['≡', 'Notes']);
   return f;
 }
@@ -1992,6 +2141,7 @@ function setEdTab(tab) {
   document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
   if (tab === 'edit') requestAnimationFrame(drawWave);
   if (tab === 'play') requestAnimationFrame(drawLsWave);
+  if (tab === 'fx') requestAnimationFrame(() => { drawEq(); drawCompCurve(); });
   save();
 }
 function fillEdSub() {
@@ -2031,6 +2181,7 @@ function fillEditor() {
   keyMsg();
   renderSwatches();
   fillComp();
+  fillFx();
   fillNorm();
   setTool(tool);
   setEdTab(state.ui.edTab || 'play');
@@ -2174,6 +2325,540 @@ function drawLsWave() {
   $('#lsCur').textContent = 'Curseur ' + fmtPrecise(cur);
   $('#lsRem').textContent = pos != null ? 'Reste ' + fmtPrecise(Math.max(0, (v.end || tileEnd(t)) - pos)) : 'Durée ' + fmtPrecise(tileLen(t));
 }
+// ---------- Effets : interface ----------
+let fxClip = null;     // effets copiés (Copier / Coller)
+let ebSel = 3;         // bande d'EQ sélectionnée
+let respCtx = null;    // contexte de calcul des courbes de réponse
+const respCache = new Map();
+const FMIN = 20, FMAX = 20000, GMAX = 18;
+const f2u = f => Math.log(f / FMIN) / Math.log(FMAX / FMIN);
+const u2f = u => FMIN * Math.pow(FMAX / FMIN, u);
+const q2s = q => Math.round((Math.log(q / 0.1) / Math.log(180)) * 1000);    // Q 0,1 … 18 (échelle log)
+const s2q = v => Math.round(0.1 * Math.pow(180, v / 1000) * 100) / 100;
+const roundF = f => (f < 100 ? Math.round(f) : f < 1000 ? Math.round(f / 5) * 5 : f < 10000 ? Math.round(f / 50) * 50 : Math.round(f / 100) * 100);
+const fmtHz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + ' kHz' : Math.round(f) + ' Hz');
+const hasGain = b => b.type === 'peaking' || b.type === 'lowshelf' || b.type === 'highshelf';
+const hasQ = b => b.type === 'peaking' || b.type === 'notch';
+const isCut = b => b.type === 'highpass' || b.type === 'lowpass';
+const EQ_SHORT = { highpass: '⟋', lowshelf: '⌐', peaking: '∩', notch: '∪', highshelf: '¬', lowpass: '⟍' };
+const cssv = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+const cloneJ = o => JSON.parse(JSON.stringify(o));
+function fxList(t) {
+  const fx = fxOf(t), l = [];
+  if (fx.eq.on) l.push('EQ');
+  if (t.comp && t.comp.on) l.push('Compresseur');
+  if (fx.lim.on) l.push('Limiteur');
+  return l;
+}
+function liveChain(t) { return voices.get(t.id) || (preview && preview.tileId === t.id ? preview : null); }
+function fxChanged(structural) {
+  const t = edTile();
+  if (!t) return;
+  for (const n of chainsOf(t.id)) { if (structural) wireChain(n, t); else setFxParams(n, t); }
+  drawEq.dirty = true;
+  renderFxChain(); fillEqBand(); renderEqBands();
+  $('#fxTab').classList.toggle('fxon', fxList(t).length > 0);
+  edChanged(); renderPills();
+}
+function setAB(id) {
+  const old = abBypass;
+  abBypass = id;
+  for (const x of new Set([old, id])) {
+    const t = x && tileById(x);
+    if (t) for (const n of chainsOf(t.id)) wireChain(n, t);
+  }
+  $('#fxAB').classList.toggle('on', !!abBypass && abBypass === edId);
+  $('#fxAB').textContent = abBypass && abBypass === edId ? 'A/B : sans effets' : 'A/B';
+}
+function renderFxChain() {
+  const t = edTile();
+  if (!t) return;
+  const fx = fxOf(t), mod = state.ui.fxMod || 'eq';
+  const info = {
+    eq: { name: 'Égaliseur', on: fx.eq.on, sub: (() => { const k = fx.eq.bands.filter(b => b.on && (isCut(b) || b.type === 'notch' || b.gain)).length; return k ? k + (k > 1 ? ' bandes' : ' bande') : 'plat'; })() },
+    comp: { name: 'Compresseur', on: !!t.comp.on, sub: t.comp.ratio + ':1' },
+    lim: { name: 'Limiteur', on: fx.lim.on, sub: fmtDb(fx.lim.ceiling) },
+  };
+  const card = m => `<button type="button" class="fx-card${info[m].on ? ' on' : ''}${m === mod ? ' sel' : ''}" data-mod="${m}" role="tab" aria-selected="${m === mod}">` +
+    `<span class="pw" data-pw="${m}" title="Activer / couper ce module" aria-label="Activer ou couper">⏻</span>` +
+    `<span class="nm">${info[m].name}</span><span class="st" data-st="${m}">${esc(info[m].sub)}</span></button>`;
+  $('#fxChain').innerHTML = card(fx.order[0]) +
+    `<button type="button" class="fx-swap" id="fxSwap" title="Inverser l'ordre de l'égaliseur et du compresseur">⇄</button>` +
+    card(fx.order[1]) + '<span class="fx-arrow">›</span>' + card('lim');
+  document.querySelectorAll('[data-pane=fx] .fx-mod').forEach(sec => { sec.hidden = sec.dataset.mod !== mod; });
+}
+function fillFxPresets() {
+  const sel = $('#fxPreset');
+  const user = state.fxPresets || [];
+  sel.innerHTML = '<option value="">Préréglages…</option><optgroup label="Intégrés">' +
+    Object.entries(FX_PRESETS).map(([k, p]) => `<option value="b:${k}">${esc(p.name)}</option>`).join('') + '</optgroup>' +
+    (user.length ? '<optgroup label="Mes préréglages">' + user.map((p, i) => `<option value="u:${i}">${esc(p.name)}</option>`).join('') + '</optgroup>' : '');
+  $('#fxDel').hidden = true;
+}
+function fillEqPresets() {
+  $('#eqPreset').innerHTML = '<option value="">Personnalisé</option>' +
+    Object.entries(EQ_PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('');
+}
+function renderEqBands() {
+  const t = edTile();
+  if (!t) return;
+  $('#eqBands').innerHTML = fxOf(t).eq.bands.map((b, i) =>
+    `<button type="button" class="eb${b.on ? '' : ' off'}${i === ebSel ? ' sel' : ''}" data-i="${i}" style="--bc:${EQ_COLORS[i]}" title="${esc(EQ_TYPES.find(x => x[0] === b.type)[1])} · ${fmtHz(b.freq)}${hasGain(b) ? ' · ' + fmtDb(b.gain) : ''}">` +
+    `<i></i>${i + 1}<span>${EQ_SHORT[b.type]}</span></button>`).join('');
+}
+function fillEqBand() {
+  const t = edTile();
+  if (!t) return;
+  const b = fxOf(t).eq.bands[ebSel];
+  $('#ebOn').checked = b.on;
+  $('#ebNum').textContent = 'Bande ' + (ebSel + 1);
+  $('#ebNum').style.color = EQ_COLORS[ebSel];
+  $('#ebType').value = b.type;
+  $('#ebFreq').value = Math.round(f2u(b.freq) * 1000); $('#ebFreqOut').textContent = fmtHz(b.freq);
+  $('#ebGain').value = b.gain; $('#ebGainOut').textContent = fmtDb(b.gain);
+  $('#ebQ').value = q2s(b.q); $('#ebQOut').textContent = b.q.toFixed(2);
+  $('#ebGainRow').hidden = !hasGain(b);
+  $('#ebQRow').hidden = !hasQ(b);
+  $('#ebSlopeRow').hidden = !isCut(b);
+  segSet('#ebSlope', String(b.slope === 24 ? 24 : 12));
+  $('#eqBand').classList.toggle('off', !b.on);
+}
+function fillFx() {
+  const t = edTile();
+  if (!t) return;
+  if (abBypass && abBypass !== edId) setAB(null);
+  else setAB(abBypass);
+  const fx = fxOf(t);
+  $('#eqOn').checked = fx.eq.on;
+  $('#eqBody').classList.toggle('off', !fx.eq.on);
+  $('#eqPreset').value = EQ_PRESETS[fx.eq.preset] ? fx.eq.preset : '';
+  const l = fx.lim;
+  $('#lOn').checked = l.on;
+  $('#limBody').classList.toggle('off', !l.on);
+  $('#lDrive').value = l.drive; $('#lDriveOut').textContent = fmtDb(l.drive);
+  $('#lCeil').value = l.ceiling; $('#lCeilOut').textContent = l.ceiling.toFixed(1) + ' dB';
+  $('#lRel').value = l.release; $('#lRelOut').textContent = l.release + ' ms';
+  $('#fxPaste').disabled = !fxClip;
+  $('#fxTab').classList.toggle('fxon', fxList(t).length > 0);
+  renderFxChain(); renderEqBands(); fillEqBand();
+  drawEq.dirty = true; drawCompCurve();
+}
+function applyFxPreset(t, key) {
+  if (key.startsWith('u:')) {
+    const p = (state.fxPresets || [])[+key.slice(2)];
+    if (!p) return;
+    t.fx = normFx(cloneJ(p.fx));
+    t.comp = Object.assign(defaultComp(), cloneJ(p.comp));
+    return;
+  }
+  const p = FX_PRESETS[key.slice(2)];
+  if (!p) return;
+  const fx = fxOf(t);
+  fx.eq = p.eq ? { on: true, preset: p.eq, bands: eqPreset(p.eq) } : Object.assign(fx.eq, { on: false });
+  t.comp = p.comp ? Object.assign(defaultComp(), COMP_PRESETS[p.comp], { on: true, preset: p.comp }) : Object.assign(t.comp, { on: false });
+  fx.lim = p.lim != null ? Object.assign(defaultLim(), { on: true, ceiling: p.lim }) : Object.assign(fx.lim, { on: false });
+}
+// Courbe de réponse d'une bande (dB), calculée par Web Audio lui-même
+function bandResp(b, freqs) {
+  const key = [b.type, b.freq, b.gain, b.q, b.slope, freqs.length].join('|');
+  let r = respCache.get(key);
+  if (r) return r;
+  if (!respCtx) respCtx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 128, 48000);
+  r = new Float32Array(freqs.length);
+  const mag = new Float32Array(freqs.length), ph = new Float32Array(freqs.length);
+  for (let i = 0; i < bandStages(b); i++) {
+    const f = respCtx.createBiquadFilter();
+    f.type = b.type; f.frequency.value = clamp(b.freq, 10, 23000); f.gain.value = b.gain || 0; f.Q.value = bandQ(b, i);
+    f.getFrequencyResponse(freqs, mag, ph);
+    for (let k = 0; k < r.length; k++) r[k] += 20 * Math.log10(Math.max(mag[k], 1e-5));
+  }
+  if (respCache.size > 300) respCache.clear();
+  respCache.set(key, r);
+  return r;
+}
+function eqGeom(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  const pad = 12 * dpr;
+  return { dpr, W, H, X: f => f2u(f) * W, F: x => u2f(clamp(x / W, 0, 1)), Y: db => H / 2 - (db / GMAX) * (H / 2 - pad), G: y => (-(y - H / 2) / (H / 2 - pad)) * GMAX };
+}
+function handleY(b, geo) { return geo.Y(hasGain(b) ? b.gain : 0); }
+function drawSpectrum(g, an, sr, geo, color, fill) {
+  const { W, H, dpr } = geo;
+  const data = new Float32Array(an.frequencyBinCount);
+  an.getFloatFrequencyData(data);
+  const binHz = sr / an.fftSize, step = 2 * dpr;
+  const SY = db => H - ((db + 96) / 96) * H;   // −96 … 0 dB
+  g.beginPath(); g.moveTo(0, H);
+  for (let x = 0; x <= W; x += step) {
+    const f0 = geo.F(x), f1 = geo.F(x + step);
+    let i0 = Math.floor(f0 / binHz), i1 = Math.max(i0, Math.floor(f1 / binHz));
+    let m = -200;
+    for (let i = i0; i <= i1 && i < data.length; i++) if (data[i] > m) m = data[i];
+    const fc = Math.sqrt(f0 * f1);
+    m += 3 * Math.log2(fc / 1000);        // pente de 3 dB/octave : une musique équilibrée paraît plate
+    g.lineTo(x, clamp(SY(m), 0, H));
+  }
+  g.lineTo(W, H); g.closePath();
+  g.fillStyle = fill; g.fill();
+  g.strokeStyle = color; g.lineWidth = dpr; g.stroke();
+}
+function drawEq() {
+  drawEq.dirty = false;
+  const cv = $('#eqCanvas');
+  const t = edTile();
+  if (!cv || !t || !cv.offsetParent) return;
+  const geo = eqGeom(cv), { dpr, W, H, X, Y } = geo;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const eq = fxOf(t).eq;
+  const accent = cssv('--accent') || '#3e8bff', line = cssv('--line') || '#333', mute = cssv('--mute') || '#999', ink = cssv('--ink') || '#fff';
+  // grille
+  g.font = `${10 * dpr}px -apple-system, system-ui, sans-serif`;
+  g.lineWidth = 1; g.strokeStyle = line; g.fillStyle = mute;
+  g.textBaseline = 'bottom';
+  for (const [f, lb] of [[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']]) {
+    const x = Math.round(X(f)) + 0.5;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    g.fillText(lb, x + 3 * dpr, H - 2 * dpr);
+  }
+  g.textBaseline = 'middle';
+  for (const db of [-12, -6, 0, 6, 12]) {
+    const y = Math.round(Y(db)) + 0.5;
+    g.globalAlpha = db === 0 ? 1 : 0.6;
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.globalAlpha = 1;
+    if (db) g.fillText((db > 0 ? '+' : '') + db, 3 * dpr, y - 6 * dpr);
+  }
+  // spectre (avant les effets : gris · après : couleur d'accent)
+  const n = liveChain(t);
+  if (n) {
+    ensureAnalysers(n);
+    drawSpectrum(g, n.anIn, n.ctx.sampleRate, geo, 'rgba(160,165,175,.35)', 'rgba(160,165,175,.10)');
+    g.globalAlpha = 0.9;
+    drawSpectrum(g, n.anOut, n.ctx.sampleRate, geo, accent, 'rgba(62,139,255,.16)');
+    g.globalAlpha = 1;
+  }
+  // courbes
+  const N = Math.max(64, Math.round(W / (2 * dpr)));
+  const freqs = new Float32Array(N);
+  for (let k = 0; k < N; k++) freqs[k] = geo.F((k / (N - 1)) * W);
+  const tot = new Float32Array(N);
+  eq.bands.forEach((b, i) => {
+    if (!b.on) return;
+    const r = bandResp(b, freqs);
+    for (let k = 0; k < N; k++) tot[k] += r[k];
+    if (i === ebSel) {
+      g.beginPath(); g.moveTo(0, Y(0));
+      for (let k = 0; k < N; k++) g.lineTo((k / (N - 1)) * W, clamp(Y(r[k]), -H, 2 * H));
+      g.lineTo(W, Y(0)); g.closePath();
+      g.globalAlpha = 0.22; g.fillStyle = EQ_COLORS[i]; g.fill(); g.globalAlpha = 1;
+    }
+  });
+  g.beginPath();
+  for (let k = 0; k < N; k++) { const x = (k / (N - 1)) * W, y = clamp(Y(tot[k]), -H, 2 * H); if (k) g.lineTo(x, y); else g.moveTo(x, y); }
+  g.strokeStyle = eq.on && fxActive(t) ? ink : mute; g.lineWidth = 2 * dpr;
+  g.setLineDash(eq.on && fxActive(t) ? [] : [5 * dpr, 4 * dpr]); g.stroke(); g.setLineDash([]);
+  // points de réglage
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `600 ${10 * dpr}px -apple-system, system-ui, sans-serif`;
+  eq.bands.forEach((b, i) => {
+    const x = X(b.freq), y = handleY(b, geo), r = 8 * dpr;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+    if (b.on) { g.fillStyle = EQ_COLORS[i]; g.fill(); }
+    else { g.fillStyle = 'rgba(0,0,0,.45)'; g.fill(); g.strokeStyle = EQ_COLORS[i]; g.lineWidth = 1.5 * dpr; g.stroke(); }
+    if (i === ebSel) { g.beginPath(); g.arc(x, y, r + 3 * dpr, 0, Math.PI * 2); g.strokeStyle = ink; g.lineWidth = 1.5 * dpr; g.stroke(); }
+    g.fillStyle = b.on ? '#111' : EQ_COLORS[i];
+    g.fillText(String(i + 1), x, y + 0.5 * dpr);
+  });
+  g.textAlign = 'start';
+}
+drawEq.dirty = true;
+// Compresseur : vue défilante (niveau d'entrée en gris, réduction de gain en vert, seuil réglable)
+const dynHist = { id: null, lv: [], gr: [], buf: null };
+const DYN_MAX = 2000;
+const dynY = (db, H) => H * Math.pow(clamp(-db, 0, 60) / 60, 0.6);       // 0 dB en haut, −60 en bas
+const dynDb = (y, H) => -60 * Math.pow(clamp(y / H, 0, 1), 1 / 0.6);
+function dynSample(t, n) {
+  if (dynHist.id !== t.id) { dynHist.id = t.id; dynHist.lv = []; dynHist.gr = []; }
+  let lv = -120, gr = 0;
+  if (n && n.anComp && n.comp && t.comp.on && fxActive(t)) {
+    const a = n.anComp;
+    if (!dynHist.buf || dynHist.buf.length !== a.fftSize) dynHist.buf = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(dynHist.buf);
+    let m = 0; for (const x of dynHist.buf) { const v = Math.abs(x); if (v > m) m = v; }
+    lv = m > 0 ? 20 * Math.log10(m) : -120;
+    gr = Math.min(0, n.comp.reduction || 0);
+  }
+  dynHist.lv.push(lv); dynHist.gr.push(gr);
+  if (dynHist.lv.length > DYN_MAX) { dynHist.lv.splice(0, dynHist.lv.length - DYN_MAX); dynHist.gr.splice(0, dynHist.gr.length - DYN_MAX); }
+}
+function drawCompCurve() {
+  const cv = $('#cCurve'), t = edTile();
+  if (!cv || !t || !cv.offsetParent) return;
+  const dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d'), c = t.comp;
+  g.clearRect(0, 0, W, H);
+  const line = cssv('--line') || '#333', mute = cssv('--mute') || '#999', ink = cssv('--ink') || '#fff', green = cssv('--green') || '#46d17a';
+  const Y = db => dynY(db, H);
+  // graduations
+  g.font = `${10 * dpr}px -apple-system, system-ui, sans-serif`; g.textBaseline = 'middle';
+  g.strokeStyle = line; g.fillStyle = mute; g.lineWidth = 1;
+  for (const db of [-5, -10, -20, -40]) {
+    const y = Math.round(Y(db)) + 0.5;
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.fillText(String(db), 4 * dpr, y - 7 * dpr);
+  }
+  g.fillText('0', 4 * dpr, 8 * dpr);
+  // historique : le plus récent à droite, 1 point par image et par pixel CSS
+  const same = dynHist.id === t.id;
+  const lv = same ? dynHist.lv : [], gr = same ? dynHist.gr : [];
+  const step = dpr, cnt = Math.min(lv.length, Math.ceil(W / step) + 1);
+  const x0 = W - (cnt - 1) * step;
+  if (cnt > 1) {
+    const off = lv.length - cnt;
+    g.beginPath(); g.moveTo(x0, H);
+    for (let i = 0; i < cnt; i++) g.lineTo(x0 + i * step, Y(lv[off + i]));
+    g.lineTo(W, H); g.closePath();
+    g.fillStyle = 'rgba(150,155,165,.30)'; g.fill();
+    g.strokeStyle = 'rgba(190,195,205,.55)'; g.lineWidth = dpr; g.stroke();
+    g.beginPath();
+    for (let i = 0; i < cnt; i++) { const x = x0 + i * step, y = Y(gr[off + i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.strokeStyle = c.on ? green : mute; g.lineWidth = 1.6 * dpr; g.stroke();
+  } else {
+    g.fillStyle = mute; g.textAlign = 'center';
+    g.fillText('Lancez l’écoute pour voir le signal', W / 2, H * 0.62);
+    g.textAlign = 'start';
+  }
+  // seuil
+  const ty = Math.round(Y(c.threshold)) + 0.5;
+  g.strokeStyle = c.on ? ink : mute; g.lineWidth = 1.5 * dpr;
+  g.beginPath(); g.moveTo(0, ty); g.lineTo(W, ty); g.stroke();
+  const lbl = `Seuil ${c.threshold} dB · ${c.ratio}:1`;
+  g.font = `600 ${11 * dpr}px -apple-system, system-ui, sans-serif`;
+  const tw = g.measureText(lbl).width + 16 * dpr, th = 18 * dpr, tx = (W - tw) / 2;
+  const by = clamp(ty - th / 2, 1, H - th - 1);
+  g.fillStyle = cssv('--well') || '#0b0c0e'; g.strokeStyle = c.on ? ink : mute; g.lineWidth = 1.2 * dpr;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(tx, by, tw, th, th / 2); else g.rect(tx, by, tw, th);
+  g.fill(); g.stroke();
+  g.fillStyle = c.on ? ink : mute; g.textAlign = 'center';
+  g.fillText(lbl, W / 2, by + th / 2 + 0.5 * dpr);
+  g.textAlign = 'start';
+}
+function bindFx() {
+  const T = () => edTile();
+  fillFxPresets(); fillEqPresets();
+  $('#ebType').innerHTML = EQ_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('#fxPlay').addEventListener('click', () => $('#lsPlay').click());
+  $('#fxAB').addEventListener('click', () => { const t = T(); if (!t) return; setAB(abBypass === t.id ? null : t.id); drawEq.dirty = true; drawCompCurve(); });
+  // modules : sélection, marche/arrêt, ordre
+  $('#fxChain').addEventListener('click', e => {
+    const t = T(); if (!t) return;
+    if (e.target.closest('#fxSwap')) { fxOf(t).order.reverse(); fxChanged(true); return; }
+    const pw = e.target.closest('[data-pw]');
+    const card = e.target.closest('.fx-card');
+    if (!card) return;
+    const m = card.dataset.mod;
+    if (pw) {
+      if (m === 'eq') fxOf(t).eq.on = !fxOf(t).eq.on;
+      else if (m === 'comp') t.comp.on = !t.comp.on;
+      else fxOf(t).lim.on = !fxOf(t).lim.on;
+      fillFx(); fillComp(); fxChanged(true);
+      return;
+    }
+    state.ui.fxMod = m; save();
+    renderFxChain();
+    requestAnimationFrame(() => { drawEq(); drawCompCurve(); });
+  });
+  // préréglages de chaîne
+  $('#fxPreset').addEventListener('change', e => {
+    const v = e.target.value, t = T();
+    $('#fxDel').hidden = !v.startsWith('u:');
+    if (!v || !t) return;
+    applyFxPreset(t, v);
+    fillFx(); fillComp(); fxChanged(true);
+    $('#fxPreset').value = v; $('#fxDel').hidden = !v.startsWith('u:');
+  });
+  const saveRow = on => { $('#fxSaveRow').hidden = !on; if (on) { $('#fxSaveName').value = tileName(T()) || ''; $('#fxSaveName').focus(); $('#fxSaveName').select(); } };
+  $('#fxSave').addEventListener('click', () => saveRow($('#fxSaveRow').hidden));
+  $('#fxSaveNo').addEventListener('click', () => saveRow(false));
+  const doSave = () => {
+    const t = T(), name = $('#fxSaveName').value.trim();
+    if (!t || !name) return;
+    const list = state.fxPresets || (state.fxPresets = []);
+    const p = { name, fx: cloneJ(fxOf(t)), comp: cloneJ(t.comp) };
+    const i = list.findIndex(x => x.name === name);
+    if (i >= 0) list[i] = p; else list.push(p);
+    save(); fillFxPresets(); saveRow(false);
+    $('#fxPreset').value = 'u:' + (i >= 0 ? i : list.length - 1); $('#fxDel').hidden = false;
+    toast(`Préréglage « ${name} » enregistré`);
+  };
+  $('#fxSaveOk').addEventListener('click', doSave);
+  $('#fxSaveName').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') doSave(); if (e.key === 'Escape') saveRow(false); });
+  armed($('#fxDel'), 'Confirmer', () => {
+    const v = $('#fxPreset').value;
+    if (!v.startsWith('u:')) return;
+    state.fxPresets.splice(+v.slice(2), 1);
+    save(); fillFxPresets();
+  });
+  // copier / coller (sur le son édité, et sur toute la sélection s'il en fait partie)
+  $('#fxCopy').addEventListener('click', () => { const t = T(); if (!t) return; fxClip = { fx: cloneJ(fxOf(t)), comp: cloneJ(t.comp) }; $('#fxPaste').disabled = false; toast('Effets copiés'); });
+  $('#fxPaste').addEventListener('click', () => {
+    const t = T(); if (!t || !fxClip) return;
+    const ids = picked.has(t.id) ? [...picked] : [t.id];
+    for (const id of ids) {
+      const x = tileById(id); if (!x) continue;
+      x.fx = normFx(cloneJ(fxClip.fx)); x.comp = Object.assign(defaultComp(), cloneJ(fxClip.comp));
+      for (const n of chainsOf(id)) wireChain(n, x);
+      refreshTile(id);
+    }
+    fillFx(); fillComp(); fxChanged(true);
+    toast(ids.length > 1 ? `Effets collés sur ${ids.length} sons` : 'Effets collés');
+  });
+  // EQ
+  $('#eqOn').addEventListener('change', e => { fxOf(T()).eq.on = e.target.checked; fillFx(); fxChanged(true); });
+  $('#eqPreset').addEventListener('change', e => {
+    const eq = fxOf(T()).eq, k = e.target.value;
+    if (!k) return;
+    eq.preset = k; eq.bands = eqPreset(k); eq.on = true;
+    fillFx(); fxChanged(true);
+  });
+  armed($('#eqReset'), 'Confirmer', () => { const eq = fxOf(T()).eq; eq.bands = eqPreset('flat'); eq.preset = 'flat'; fillFx(); fxChanged(true); });
+  $('#eqBands').addEventListener('click', e => {
+    const b = e.target.closest('.eb'); if (!b) return;
+    ebSel = +b.dataset.i; renderEqBands(); fillEqBand(); drawEq.dirty = true;
+  });
+  const band = () => fxOf(T()).eq.bands[ebSel];
+  const edited = structural => { const eq = fxOf(T()).eq; eq.preset = ''; $('#eqPreset').value = ''; fxChanged(structural); };
+  $('#ebOn').addEventListener('change', e => { band().on = e.target.checked; edited(true); });
+  $('#ebType').addEventListener('change', e => {
+    const b = band(); b.type = e.target.value; b.on = true;
+    if (isCut(b) && !b.slope) b.slope = 12;
+    if (hasQ(b) && !(b.q > 0)) b.q = 1;
+    edited(true);
+  });
+  $('#ebFreq').addEventListener('input', e => { band().freq = roundF(u2f(+e.target.value / 1000)); edited(false); });
+  $('#ebGain').addEventListener('input', e => { band().gain = +e.target.value; edited(false); });
+  $('#ebGain').addEventListener('dblclick', e => { band().gain = 0; edited(false); });
+  $('#ebQ').addEventListener('input', e => { band().q = s2q(+e.target.value); edited(false); });
+  $('#ebSlope').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; band().slope = +b.dataset.v; edited(true); });
+  // EQ : manipulation directe sur la courbe
+  const cv = $('#eqCanvas');
+  let drag = null;
+  const hit = e => {
+    const t = T(); if (!t) return -1;
+    const r = cv.getBoundingClientRect(), geo = eqGeom(cv);
+    const x = (e.clientX - r.left) * geo.dpr, y = (e.clientY - r.top) * geo.dpr;
+    let best = -1, bd = (18 * geo.dpr) ** 2;
+    fxOf(t).eq.bands.forEach((b, i) => {
+      const d = (geo.X(b.freq) - x) ** 2 + (handleY(b, geo) - y) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  };
+  cv.addEventListener('pointerdown', e => {
+    const i = hit(e);
+    if (i < 0) return;
+    e.preventDefault();
+    ebSel = i;
+    drag = { id: e.pointerId, moved: false };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
+    renderEqBands(); fillEqBand(); drawEq.dirty = true;
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) { cv.style.cursor = hit(e) >= 0 ? 'grab' : 'default'; return; }
+    const t = T(); if (!t) return;
+    const r = cv.getBoundingClientRect(), geo = eqGeom(cv);
+    const x = (e.clientX - r.left) * geo.dpr, y = (e.clientY - r.top) * geo.dpr;
+    const eq = fxOf(t).eq, b = eq.bands[ebSel];
+    let structural = false;
+    if (!drag.moved) {
+      drag.moved = true;
+      if (!b.on) { b.on = true; structural = true; }
+      if (!eq.on) { eq.on = true; structural = true; $('#eqOn').checked = true; $('#eqBody').classList.remove('off'); }
+    }
+    b.freq = clamp(roundF(geo.F(x)), FMIN, FMAX);
+    if (hasGain(b)) b.gain = clamp(Math.round(geo.G(y) * 2) / 2, -GMAX, GMAX);
+    cv.style.cursor = 'grabbing';
+    edited(structural);
+  });
+  const end = e => { if (drag && e.pointerId === drag.id) { drag = null; cv.style.cursor = 'grab'; } };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('dblclick', e => {
+    const i = hit(e); if (i < 0) return;
+    const t = T(), eq = fxOf(t).eq;
+    ebSel = i; eq.bands[i].on = !eq.bands[i].on;
+    if (eq.bands[i].on && !eq.on) { eq.on = true; fillFx(); }
+    edited(true);
+  });
+  cv.addEventListener('wheel', e => {
+    const t = T(); if (!t) return;
+    const b = fxOf(t).eq.bands[ebSel];
+    if (!hasQ(b)) return;
+    e.preventDefault();
+    b.q = clamp(Math.round(b.q * Math.pow(1.15, e.deltaY > 0 ? -1 : 1) * 100) / 100, 0.1, 18);
+    edited(false);
+  }, { passive: false });
+  // Compresseur : la ligne de seuil se fait glisser
+  const cc = $('#cCurve');
+  let tdrag = null;
+  const nearT = e => {
+    const t = T(); if (!t) return false;
+    const r = cc.getBoundingClientRect();
+    return Math.abs(e.clientY - r.top - dynY(t.comp.threshold, r.height)) < 14;
+  };
+  const setT = e => {
+    const t = T(), r = cc.getBoundingClientRect();
+    t.comp.threshold = clamp(Math.round(dynDb(e.clientY - r.top, r.height)), -60, 0);
+    t.comp.preset = '';
+    if (!t.comp.on) { t.comp.on = true; compChanged(true); renderPills(); } else compChanged(false);
+  };
+  cc.addEventListener('pointerdown', e => {
+    if (!nearT(e)) return;
+    e.preventDefault(); tdrag = e.pointerId;
+    try { cc.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
+  });
+  cc.addEventListener('pointermove', e => {
+    if (tdrag === e.pointerId) { setT(e); return; }
+    cc.style.cursor = nearT(e) ? 'ns-resize' : 'default';
+  });
+  const tend = e => { if (tdrag === e.pointerId) tdrag = null; };
+  cc.addEventListener('pointerup', tend);
+  cc.addEventListener('pointercancel', tend);
+  // Limiteur
+  $('#lOn').addEventListener('change', e => { fxOf(T()).lim.on = e.target.checked; fillFx(); fxChanged(true); });
+  const lim = (id, field) => $(id).addEventListener('input', e => { fxOf(T()).lim[field] = +e.target.value; fillFx(); fxChanged(false); });
+  lim('#lDrive', 'drive'); lim('#lCeil', 'ceiling'); lim('#lRel', 'release');
+  window.addEventListener('resize', () => { drawEq.dirty = true; drawCompCurve(); });
+}
+function fxFrame(t) {
+  const n = liveChain(t);
+  const live = n && fxActive(t);
+  const fx = fxOf(t);
+  if (state.ui.fxMod === 'eq' && (n || drawEq.dirty)) drawEq();
+  if (state.ui.fxMod === 'comp' && n) {
+    ensureCompTap(n);
+    dynSample(t, n);
+    drawCompCurve();
+  }
+  const gr = (meter, out, st, node, on, unit) => {
+    const r = live && on && node ? Math.min(0, node.reduction || 0) : null;
+    $(meter).style.width = r == null ? '0' : clamp(-r / unit * 100, 0, 100) + '%';
+    $(out).textContent = r == null ? '—' : r.toFixed(1) + ' dB';
+    const s = document.querySelector(`[data-st="${st}"]`);
+    if (s) s.textContent = r != null && r < -0.05 ? r.toFixed(1) + ' dB' : (st === 'comp' ? t.comp.ratio + ':1' : fmtDb(fx.lim.ceiling));
+  };
+  gr('#lMeter', '#lRedOut', 'lim', n && n.lim && n.lim.comp, fx.lim.on, 12);
+  gr('#cMeter', '#cRedOut', 'comp', n && n.comp, t.comp.on, 24);
+  const listening = lsListening(t);
+  $('#fxPlay').classList.toggle('on', listening);
+  const ic = $('#lsPlay').innerHTML;
+  if ($('#fxPlay').innerHTML !== ic) $('#fxPlay').innerHTML = ic;
+}
 function fillComp() {
   const c = edTile().comp;
   $('#cOn').checked = c.on;
@@ -2184,11 +2869,14 @@ function fillComp() {
   $('#cAtt').value = c.attack; $('#cAttOut').textContent = c.attack + ' ms';
   $('#cRel').value = c.release; $('#cRelOut').textContent = c.release + ' ms';
   $('#cMake').value = c.makeup; $('#cMakeOut').textContent = fmtDb(c.makeup);
+  drawCompCurve();
 }
 function compChanged(rewire) {
   const t = edTile();
   for (const n of chainsOf(t.id)) { if (rewire) wireChain(n, t); else setCompParams(n, t); }
-  fillComp(); edChanged();
+  fillComp(); renderFxChain();
+  $('#fxTab').classList.toggle('fxon', fxList(t).length > 0);
+  edChanged();
 }
 function volChanged() {
   const t = edTile();
@@ -2290,7 +2978,6 @@ function drawWave() {
     g.fillRect(X(pos) - dpr, 0, 2 * dpr, H);
   }
 }
-let meterShown = false;
 function editorFrame() {
   const t = edTile();
   if (!t) return;
@@ -2305,17 +2992,7 @@ function editorFrame() {
   const selBtn = $('#selTools [data-op=play]');
   if (selBtn) selBtn.textContent = pv && preview.sel ? '■ Arrêter' : '▶ Pré-écouter la sélection';
   if (activeVoice(t.id) || pv) drawWave();
-  const n = voices.get(t.id) || (pv ? preview : null);
-  if (n && n.comp) {
-    const r = Math.min(0, n.comp.reduction || 0);
-    $('#cMeter').style.width = clamp(-r / 24 * 100, 0, 100) + '%';
-    $('#cRedOut').textContent = r.toFixed(1) + ' dB';
-    meterShown = true;
-  } else if (meterShown) {
-    $('#cMeter').style.width = '0';
-    $('#cRedOut').textContent = '—';
-    meterShown = false;
-  }
+  if (state.ui.edTab === 'fx') fxFrame(t);
 }
 function zoom(factor, center) {
   const t = edTile();
@@ -3665,7 +4342,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '26';
+const APP_VERSION = '28';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -3695,7 +4372,7 @@ async function init() {
       navigator.keyboard.getLayoutMap().then(m => { layoutMap = m; renderGrid(); fillEditor(); }).catch(() => {});
     }
   } catch (e) { /* rien */ }
-  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindFx, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }

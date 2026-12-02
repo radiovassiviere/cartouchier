@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="26">
-<link rel="stylesheet" href="app/style.css?v=26">
+<meta name="app-version" content="28">
+<link rel="stylesheet" href="app/style.css?v=28">
 </head>
 <body>
 <header class="top">
@@ -113,6 +113,7 @@
 
       <div class="ed-tabs" role="tablist">
         <button type="button" data-tab="play" role="tab">Écoute</button>
+        <button type="button" data-tab="fx" role="tab" id="fxTab">Effets</button>
         <button type="button" data-tab="edit" role="tab">Édition</button>
         <button type="button" data-tab="notes" role="tab" id="notesTab">Notes</button>
       </div>
@@ -177,9 +178,63 @@
           </div>
           <label class="row">Fondu d'entrée <input id="edFadeIn" type="number" min="0" max="30" step="0.1"> s</label>
         </section>
+      </div>
+
+      <!-- Onglet Effets -->
+      <div data-pane="fx" hidden>
         <section class="side-sec">
-          <h3 class="h-check"><label><input type="checkbox" id="cOn"> Compression</label></h3>
+          <div class="fx-bar">
+            <button type="button" id="fxPlay" class="ibtn play" title="Écouter / arrêter (sortie choisie dans l'onglet Écoute)" aria-label="Écouter ou arrêter">
+              <svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>
+            </button>
+            <button type="button" id="fxAB" class="btn small" title="Comparer : contourne tous les effets de ce son le temps de l'écoute, pour entendre la différence. Se désactive en quittant ce son.">A/B</button>
+            <select id="fxPreset" title="Préréglages de chaîne complète (EQ + compresseur + limiteur)"></select>
+          </div>
+          <div class="fx-chain" id="fxChain" role="tablist" aria-label="Modules d'effets"></div>
+          <div class="fx-tools">
+            <button type="button" id="fxSave" class="btn tiny" title="Enregistrer les réglages d'effets de ce son comme préréglage">Enregistrer…</button>
+            <button type="button" id="fxDel" class="btn tiny" title="Supprimer ce préréglage personnel">Supprimer</button>
+            <span class="spacer"></span>
+            <button type="button" id="fxCopy" class="btn tiny" title="Copier les effets de ce son">Copier</button>
+            <button type="button" id="fxPaste" class="btn tiny" title="Coller les effets copiés sur ce son (ou sur toute la sélection)">Coller</button>
+          </div>
+          <div class="fx-save" id="fxSaveRow" hidden>
+            <input type="text" id="fxSaveName" placeholder="Nom du préréglage" autocomplete="off">
+            <button type="button" id="fxSaveOk" class="btn small primary">OK</button>
+            <button type="button" id="fxSaveNo" class="btn small">Annuler</button>
+          </div>
+        </section>
+
+        <section class="side-sec fx-mod" data-mod="eq">
+          <div class="fx-mod-head">
+            <h3 class="h-check"><label><input type="checkbox" id="eqOn"> Égaliseur</label></h3>
+            <select id="eqPreset" title="Préréglages d'égaliseur"></select>
+          </div>
+          <div id="eqBody">
+            <div class="fx-graph eq"><canvas id="eqCanvas"></canvas></div>
+            <p class="hint" id="eqHint">Faites glisser les points : horizontalement la fréquence, verticalement le gain. Molette (ou réglage Q) : largeur. Double-clic sur un point : l'activer ou le couper.</p>
+            <div class="eq-bands" id="eqBands"></div>
+            <div class="eq-band" id="eqBand">
+              <div class="row">
+                <label class="check-inline"><input type="checkbox" id="ebOn"> <b id="ebNum"></b></label>
+                <select id="ebType"></select>
+              </div>
+              <label class="row slider">Fréquence <input id="ebFreq" type="range" min="0" max="1000" step="1"><output id="ebFreqOut"></output></label>
+              <label class="row slider" id="ebGainRow">Gain <input id="ebGain" type="range" min="-18" max="18" step="0.5"><output id="ebGainOut"></output></label>
+              <label class="row slider" id="ebQRow">Largeur (Q) <input id="ebQ" type="range" min="0" max="1000" step="1"><output id="ebQOut"></output></label>
+              <div class="row" id="ebSlopeRow"><span>Pente</span>
+                <div class="seg" id="ebSlope" role="group" aria-label="Pente"><button type="button" data-v="12">12 dB/oct</button><button type="button" data-v="24">24 dB/oct</button></div>
+              </div>
+            </div>
+            <div class="row"><button type="button" id="eqReset" class="btn tiny">Remettre à plat</button></div>
+          </div>
+        </section>
+
+        <section class="side-sec fx-mod" data-mod="comp" hidden>
+          <div class="fx-mod-head"><h3 class="h-check"><label><input type="checkbox" id="cOn"> Compresseur</label></h3></div>
           <div id="compBody">
+            <div class="fx-graph dyn"><canvas id="cCurve"></canvas></div>
+            <p class="hint">En gris : niveau d'entrée · en vert : réduction de gain. Faites glisser la ligne pour régler le seuil.</p>
             <label class="row">Préréglage
               <select id="cPreset">
                 <option value="">Personnalisé</option>
@@ -195,6 +250,17 @@
             <label class="row slider">Relâchement <input id="cRel" type="range" min="10" max="1000" step="10"><output id="cRelOut"></output></label>
             <label class="row slider">Compensation <input id="cMake" type="range" min="0" max="24" step="0.5"><output id="cMakeOut"></output></label>
             <div class="row meter-row"><span>Réduction</span><div class="meter"><i id="cMeter"></i></div><output id="cRedOut">—</output></div>
+          </div>
+        </section>
+
+        <section class="side-sec fx-mod" data-mod="lim" hidden>
+          <div class="fx-mod-head"><h3 class="h-check"><label><input type="checkbox" id="lOn"> Limiteur</label></h3></div>
+          <div id="limBody">
+            <p class="hint">Toujours en fin de chaîne, après le volume : le son ne dépasse jamais le plafond.</p>
+            <label class="row slider">Gain d'entrée <input id="lDrive" type="range" min="0" max="12" step="0.5"><output id="lDriveOut"></output></label>
+            <label class="row slider">Plafond <input id="lCeil" type="range" min="-12" max="0" step="0.1"><output id="lCeilOut"></output></label>
+            <label class="row slider">Relâchement <input id="lRel" type="range" min="10" max="1000" step="10"><output id="lRelOut"></output></label>
+            <div class="row meter-row"><span>Réduction</span><div class="meter"><i id="lMeter"></i></div><output id="lRedOut">—</output></div>
           </div>
         </section>
       </div>
@@ -358,6 +424,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=26"></script>
+<script src="app/app.js?v=28"></script>
 </body>
 </html>
