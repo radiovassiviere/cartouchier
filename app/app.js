@@ -130,7 +130,9 @@ let persist = true;
 
 // ---------- État ----------
 // view : 'grid' (cartouchier) ou 'list' (liste de lecture) · cursor : prochain son de la liste
-function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [], view: 'grid', autoNext: false, cursor: null }; }
+// playMode : 'queued' (on lance chaque son) ou 'continuous' (enchaînement) · xfade : fondu enchaîné de la liste
+// cursor : son en cours ou prochain son · played : sons déjà joués
+function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [], view: 'grid', playMode: 'queued', xfade: 0, cursor: null, played: [] }; }
 function defaultComp() { return Object.assign({ on: false, preset: 'voice' }, COMP_PRESETS.voice); }
 function newTile(slot, cols) {
   return {
@@ -482,7 +484,21 @@ function releaseHold(t) {
 function startTile(t, opts = {}) {
   const buf = buffers.get(t.fileId);
   if (!buf) return null;
-  if (t.solo) {
+  // Liste de lecture : un seul son à la fois, pas de boucle ni de solo
+  const ls = listSetOf(t.id);
+  const loop = !!t.loop && !ls;
+  let crossIn = 0;
+  if (ls) {
+    const xf = Math.max(0, +ls.xfade || 0);
+    for (const [id, o] of [...voices]) {
+      if (id === t.id || listSetOf(id) !== ls || (o.launched && opts.fromQueue)) continue;
+      o.queue = [];
+      stopVoice(id, xf > 0 ? xf : 0.03);
+      if (xf > 0) crossIn = xf;
+    }
+    for (const id of [...paused.keys()]) if (id !== t.id && listSetOf(id) === ls) { paused.delete(id); pausedQueues.delete(id); refreshTile(id); }
+  }
+  if (t.solo && !ls) {
     for (const id of [...voices.keys()]) {
       if (id === t.id) continue;
       const o = tileById(id);
@@ -504,37 +520,35 @@ function startTile(t, opts = {}) {
     if (!opts.queue && pausedQueues.has(t.id)) queue = pausedQueues.get(t.id);
   }
   pausedQueues.delete(t.id);
-  // Liste de lecture : le curseur passe au son suivant, et en enchaînement automatique
-  // ce son suivant est mis en file (fondu enchaîné / sans blanc comme la file d'attente)
+  // Liste : ce son devient le son en cours ; en mode continu, le suivant est mis en file
   let autoQ = false;
-  const ls = listSetOf(t.id);
   if (ls) {
-    for (const o of voices.values()) if (o.autoQ && o.tileId !== t.id && listSetOf(o.tileId) === ls) { o.queue = []; o.autoQ = false; }
     const nx = nextInList(ls, t.id);
-    ls.cursor = nx ? nx.id : null;
-    if (ls.autoNext && !t.loop && !t.hold && !queue.length && nx) { queue = [nx.id]; autoQ = true; }
-    if (ls === curSet()) refreshCursor();
+    ls.cursor = t.id;
+    if (!ls.played.includes(t.id)) ls.played.push(t.id);
+    if (ls.playMode === 'continuous' && nx && !queue.length) { queue = [nx.id]; autoQ = true; }
+    if (ls === curSet()) refreshCursor(true);
     save();
   }
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const n = makeChain(t, ctx, master);
   src.connect(n.fade);
-  if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
+  if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
   else src.start(now, offset, end - offset);
-  const fi = opts.fadeIn != null ? opts.fadeIn : (t.fadeIn || 0);
+  const fi = opts.fadeIn != null ? opts.fadeIn : Math.max(t.fadeIn || 0, crossIn);
   let fiEnd = 0;
-  if (fi > 0 && (offset === start || opts.fadeIn != null)) {
+  if (fi > 0 && (offset === start || opts.fadeIn != null || crossIn)) {
     n.fade.gain.setValueAtTime(0, now);
     n.fade.gain.linearRampToValueAtTime(1, now + fi);
     fiEnd = now + fi;
   } else n.fade.gain.setValueAtTime(1, now);
-  if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+  if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
     const stopAt = now + (end - offset);
     const fs = Math.max(now + fi, stopAt - t.fadeOut);
     if (fs < stopAt) { n.fade.gain.setValueAtTime(1, fs); n.fade.gain.linearRampToValueAtTime(0, stopAt); }
   }
-  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop: t.loop, queue, launched: false, fiEnd, autoQ });
+  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop, queue, launched: false, fiEnd, autoQ, xfade: ls ? Math.max(0, +ls.xfade || 0) : null });
   src.onended = () => voiceEnded(voice);
   const old = voices.get(t.id);
   if (old && old !== voice) { // même son déjà en cours (ex. mis en file après lui-même)
@@ -550,6 +564,15 @@ function voiceEnded(voice) {
   if (voices.get(voice.tileId) === voice) {          // fin naturelle
     voices.delete(voice.tileId);
     if (!voice.launched && voice.queue.length) advanceQueue(voice);
+    else {
+      const ls = listSetOf(voice.tileId);
+      if (ls && ls.cursor === voice.tileId && !listPlaying(ls)) {
+        const nx = nextInList(ls, voice.tileId);
+        ls.cursor = nx ? nx.id : null;
+        save();
+        if (ls === curSet()) refreshCursor(true);
+      }
+    }
     refreshTile(voice.tileId); voicesChanged();
   }
   disconnectChain(voice);
@@ -566,10 +589,11 @@ function liveSync(t, map) {
   const start = clamp(t.trimStart || 0, 0, buf.duration);
   const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
   const when = Math.max(ctx.currentTime + 0.01, v.startTime);
+  const loop = !!t.loop && !listSetOf(t.id);
   let pos = posAt(v, when);
   if (map) pos = map(pos);
   pos = clamp(pos, 0, buf.duration);
-  if (t.loop) { if (pos >= end) pos = start; }
+  if (loop) { if (pos >= end) pos = start; }
   else if (pos >= end - 0.01) {   // la nouvelle fin est déjà dépassée : le son s'arrête
     stopVoice(t.id, Math.min(stopFade(t), 0.3), true);
     return;
@@ -578,12 +602,12 @@ function liveSync(t, map) {
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.connect(v.fade);
-  if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(when, pos); }
+  if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(when, pos); }
   else src.start(when, pos, end - pos);
   const old = v.src;
   old.onended = () => { try { old.disconnect(); } catch (e) { /* rien */ } };
   try { old.stop(when); } catch (e) { /* rien */ }
-  Object.assign(v, { src, startTime: when, offset: pos, start, end, loop: !!t.loop });
+  Object.assign(v, { src, startTime: when, offset: pos, start, end, loop });
   src.onended = () => voiceEnded(v);
   // enveloppe : fin du fondu d'entrée éventuel, puis fondu de fin recalculé
   const g = v.fade.gain;
@@ -591,7 +615,7 @@ function liveSync(t, map) {
   else { const cur = g.value; g.cancelScheduledValues(when); g.setValueAtTime(cur, when); }
   const up = Math.max(v.fiEnd || 0, when + 0.03);
   g.linearRampToValueAtTime(1, up);
-  if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+  if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
     const stopAt = when + (end - pos);
     const fs = Math.max(up, stopAt - t.fadeOut);
     if (fs < stopAt) { g.setValueAtTime(1, fs); g.linearRampToValueAtTime(0, stopAt); }
@@ -684,14 +708,18 @@ function cursorTile(s = curSet()) {
   return t && slotOfIn(s, t.id) < cellCount(s) ? t : null;
 }
 const slotOfIn = (s, id) => s.tiles.findIndex(t => t && t.id === id);
-// Place le curseur ; l'enchaînement automatique en cours suit le curseur
+const prevInList = (s, id) => { const sl = listSlots(s); const k = sl.indexOf(slotOfIn(s, id)); return k > 0 ? s.tiles[sl[k - 1]] : null; };
+const firstInList = s => { const sl = listSlots(s); return sl.length ? s.tiles[sl[0]] : null; };
+// Son de la liste en cours de lecture (le plus récent)
+function listPlaying(s) {
+  let v = null;
+  for (const x of voices.values()) if (listSetOf(x.tileId) === s && (!v || x.startTime > v.startTime)) v = x;
+  return v;
+}
+// Sélection (curseur) : ce que la touche Entrée ou ▶ lancera
 function setCursor(s, id) {
   s.cursor = id || null;
-  for (const v of voices.values()) {
-    if (!v.autoQ || v.launched || listSetOf(v.tileId) !== s) continue;
-    v.queue = s.cursor && s.cursor !== v.tileId ? [s.cursor] : [];
-  }
-  save(); renderPills();
+  save();
   if (s === curSet()) refreshCursor(true);
 }
 function moveCursor(d) {
@@ -702,28 +730,83 @@ function moveCursor(d) {
   k = clamp(k + d, 0, slots.length - 1);
   setCursor(s, s.tiles[slots[k]].id);
 }
-// Lance le son sous le curseur (bouton Suivant, Espace, Entrée)
-function listGo(code) {
-  const s = curSet();
-  const t = cursorTile(s);
-  if (!t) { toast(listSlots(s).length ? 'Fin de la liste : ⏮ pour revenir au début' : 'Liste vide'); return; }
-  if (code && t.hold) heldKeys.set(code, t.id);
-  if (voices.has(t.id) && !t.hold) { const q = voices.get(t.id).queue; voices.get(t.id).queue = []; stopVoice(t.id, 0.01); startTile(t, { queue: q }); return; }
-  triggerTile(t);
+// Lance une ligne de la liste (reprend là où elle était si elle est en pause)
+function playRow(t, fromStart) {
+  wake();
+  if (!t || !t.fileId) return;
+  if (fromStart) { paused.delete(t.id); pausedQueues.delete(t.id); }
+  if (!buffers.has(t.fileId)) {
+    if (failed.has(t.fileId)) { toast('Fichier manquant : remplacez-le dans les réglages'); return; }
+    toast('Chargement du son…');
+    loadBuffer(t.fileId).then(() => startTile(t)).catch(() => {});
+    return;
+  }
+  if (voices.has(t.id)) { voices.get(t.id).queue = []; stopVoice(t.id, 0.01); }
+  startTile(t);
 }
-function setAutoNext(s, on) {
-  s.autoNext = !!on;
+// Clic sur une ligne : la lance, ou l'arrête si elle joue déjà
+function rowClick(t) {
+  if (voices.has(t.id)) { stopVoice(t.id, Math.max(stopFade(t), 0.03)); return; }
+  playRow(t);
+}
+function listNext() {
+  const s = curSet();
+  const v = listPlaying(s);
+  let t;
+  if (v) t = nextInList(s, v.tileId);
+  else {
+    const c = cursorTile(s);
+    t = c;
+    while (t && s.played.includes(t.id) && !paused.has(t.id)) t = nextInList(s, t.id);
+    if (!c && !s.played.length) t = firstInList(s);
+  }
+  if (!t) { toast(listSlots(s).length ? 'Fin de la liste' : 'Liste vide'); return; }
+  playRow(t, true);
+}
+function listPrev() {
+  const s = curSet();
+  const v = listPlaying(s);
+  const ref = v ? tileById(v.tileId) : cursorTile(s);
+  if (!ref) { const f = firstInList(s); if (f) playRow(f, true); return; }
+  // pendant la lecture, après 3 s : on reprend le son au début
+  const t = v && voicePos(v) - v.start > 3 ? ref : (prevInList(s, ref.id) || ref);
+  playRow(t, true);
+}
+function listToggle() {
+  const s = curSet();
+  const v = listPlaying(s);
+  if (v && voices.get(v.tileId) === v) { pauseTile(tileById(v.tileId)); voicesChanged(); return; }
+  const c = cursorTile(s) || (!s.played.length ? firstInList(s) : null);
+  if (!c) { toast(listSlots(s).length ? 'Fin de la liste : « Réinitialiser » pour la reprendre' : 'Liste vide'); return; }
+  playRow(c);
+}
+function listStop() {
+  const s = curSet();
+  for (const [id, v] of [...voices]) if (listSetOf(id) === s) { v.queue = []; stopVoice(id, 0.05); }
+  for (const id of [...paused.keys()]) if (listSetOf(id) === s) { paused.delete(id); pausedQueues.delete(id); refreshTile(id); }
+  voicesChanged();
+}
+function listReset() {
+  const s = curSet();
+  s.played = [];
+  const v = listPlaying(s);
+  s.cursor = v ? v.tileId : (firstInList(s) || {}).id || null;
+  if (v) s.played.push(v.tileId);
+  save(); renderGrid();
+}
+function setPlayMode(s, mode) {
+  s.playMode = mode;
   for (const v of voices.values()) {
     if (listSetOf(v.tileId) !== s || v.launched) continue;
-    if (!on && v.autoQ) { v.queue = []; v.autoQ = false; }
-  }
-  if (on) {   // le dernier son lancé de la liste enchaînera sur le curseur
-    let last = null;
-    for (const v of voices.values()) if (listSetOf(v.tileId) === s && (!last || v.startTime > last.startTime)) last = v;
-    const t = last && tileById(last.tileId);
-    if (last && !last.queue.length && t && !t.loop && !t.hold && s.cursor && s.cursor !== last.tileId) { last.queue = [s.cursor]; last.autoQ = true; }
+    if (mode === 'continuous' && !v.queue.length) { const nx = nextInList(s, v.tileId); if (nx) { v.queue = [nx.id]; v.autoQ = true; } }
+    if (mode !== 'continuous' && v.autoQ) { v.queue = []; v.autoQ = false; }
   }
   save(); renderPills(); refreshListBar();
+}
+function setListXfade(s, x) {
+  s.xfade = clamp(+x || 0, 0, 10);
+  for (const v of voices.values()) if (listSetOf(v.tileId) === s) v.xfade = s.xfade;
+  save(); refreshListBar();
 }
 // Dernière case de la liste + 1 (la grille s'allonge d'une ligne si besoin)
 function appendSlot(s) {
@@ -782,7 +865,9 @@ function setView(view) {
   if (s.view === view) return;
   s.view = view;
   if (view === 'list' && !cursorTile(s)) { const sl = listSlots(s); s.cursor = sl.length ? s.tiles[sl[0]].id : null; }
-  if (view !== 'list') for (const v of voices.values()) if (v.autoQ && listSetOf(v.tileId) == null && findTile(v.tileId) && findTile(v.tileId).set === s) { v.queue = []; v.autoQ = false; }
+  if (!Array.isArray(s.played)) s.played = [];
+  // retour au cartouchier : plus d'enchaînement automatique, fondu de la file générale
+  if (view !== 'list') for (const v of voices.values()) { const f = findTile(v.tileId); if (f && f.set === s) { if (v.autoQ) { v.queue = []; v.autoQ = false; } v.xfade = null; } }
   save(); renderTabs(); renderSetList(); fillSetPanel(); renderGrid(); renderPills();
 }
 
@@ -835,7 +920,7 @@ function advanceQueue(v, when, fadeIn) {
     const other = voices.get(t.id);
     if (other && other !== v) { other.queue = []; stopVoice(t.id, 0.02); }
     paused.delete(t.id);
-    startTile(t, { when, queue: q, fadeIn });
+    startTile(t, { when, queue: q, fadeIn, fromQueue: true });
     return;
   }
 }
@@ -848,7 +933,7 @@ function tickQueues() {
     if (v.loop || v.launched || !v.queue.length) continue;
     const endAt = v.startTime + (v.end - v.offset);
     const next = tileById(v.queue[0]);
-    let xf = Math.max(0, +state.xfade || 0);
+    let xf = Math.max(0, v.xfade != null ? v.xfade : (+state.xfade || 0));
     if (xf > 0 && next) xf = Math.min(xf, (v.end - v.offset) / 2, Math.max(0.05, tileLen(next) / 2));
     const startAt = endAt - xf;
     if (startAt - now >= 0.15) continue;
@@ -885,7 +970,7 @@ function stopPreview() {
   try { preview.src.stop(); } catch (e) { /* rien */ }
   preview = null;
 }
-function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); }
+function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); refreshListBar(); }
 
 // ---------- Formes d'onde ----------
 function peaksRange(buf, from, to, n) {
@@ -999,7 +1084,8 @@ function renderGrid() {
 let layoutBusy = false;
 const showAllRows = () => document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
 function layoutRows() {
-  if (layoutBusy || !tileEls.length || isList()) return;
+  if (isList()) { redrawTileWaves(); return; }
+  if (layoutBusy || !tileEls.length) return;
   const s = curSet(), cols = s.cols, rows = s.rows;
   let vis = [];
   for (let r = 0; r < rows; r++) {
@@ -1067,21 +1153,43 @@ function renderTile(i) {
   drawTileWave(el, t);
   updateProgress(i, t);
 }
-// ---------- Vue liste ----------
+// ---------- Vue liste (lecteur façon playlist) ----------
 let relistT = 0;
 function relist() { if (!relistT) relistT = requestAnimationFrame(() => { relistT = 0; if (isList()) renderGrid(); }); }
+const ICO = {
+  prev: '<svg viewBox="0 0 24 24"><path class="fill" d="M19 5v14L9 12z"/><path d="M6 5v14"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path class="fill" d="M5 5v14l10-7z"/><path d="M18 5v14"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+};
 function renderList() {
   const s = curSet();
   grid.style.removeProperty('grid-template-rows');
   grid.innerHTML = `<div class="list-bar">
-      <button type="button" class="btn primary list-go" data-act="go" title="Lancer le son suivant (Espace ou Entrée) · ↑ ↓ : déplacer le curseur">
-        <svg viewBox="0 0 24 24"><path class="fill" d="M6 5v14l10-7z"/><path d="M19 5v14"/></svg><span>Suivant</span></button>
-      <span class="list-next"></span>
-      <label class="list-auto" title="À la fin d'un son, le suivant de la liste démarre tout seul (fondu enchaîné réglable dans les préférences)"><input type="checkbox" data-act="auto"> Enchaîner</label>
-      <button type="button" class="btn small" data-act="top" title="Replacer le curseur sur le premier son">⏮ Début</button>
+      <div class="transport">
+        <button type="button" class="ibtn" data-act="prev" title="Précédent (au-delà de 3 s : reprend le son au début)" aria-label="Précédent">${ICO.prev}</button>
+        <button type="button" class="ibtn big" data-act="toggle" title="Lecture / pause" aria-label="Lecture ou pause">${ICO.play}</button>
+        <button type="button" class="ibtn" data-act="next" title="Suivant (Espace)" aria-label="Suivant">${ICO.next}</button>
+        <button type="button" class="ibtn" data-act="stop" title="Arrêter la liste" aria-label="Arrêter">${ICO.stop}</button>
+      </div>
+      <span class="list-now"></span>
       <span class="spacer"></span>
       <span class="list-sum"></span>
-    </div><div class="list-rows"></div>`;
+    </div>
+    <div class="list-rows"></div>
+    <div class="list-foot">
+      <label>Lecture
+        <span class="seg" data-act="mode" role="group" aria-label="Mode de lecture">
+          <button type="button" data-v="queued" title="À la demande : chaque son s'arrête à sa fin ; Suivant (Espace) lance le prochain">À la demande</button>
+          <button type="button" data-v="continuous" title="Continu : les sons s'enchaînent tout seuls jusqu'à la fin de la liste">Continu</button>
+        </span>
+      </label>
+      <label class="xf" title="Durée du fondu enchaîné entre deux sons de la liste (et quand on passe au suivant pendant la lecture)">Fondu enchaîné
+        <input type="range" data-act="xfade" min="0" max="10" step="0.1"><output></output></label>
+      <span class="spacer"></span>
+      <button type="button" class="btn small" data-act="reset" title="Marquer tous les sons comme non joués et revenir au premier">Réinitialiser la liste</button>
+    </div>`;
   const box = grid.querySelector('.list-rows');
   tileEls = [];
   const slots = listSlots(s);
@@ -1108,23 +1216,27 @@ function renderRow(i) {
   const st = voices.has(t.id) ? 'playing' : activeVoice(t.id) ? 'fading' : paused.has(t.id) ? 'paused' : '';
   const status = !t.fileId || failed.has(t.fileId) ? 'missing' : !buffers.has(t.fileId) ? 'loading' : '';
   el.className = 'tile row' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '') +
-    (picked.has(t.id) ? ' picked' : '') + (s.cursor === t.id ? ' cue' : '');
+    (picked.has(t.id) ? ' picked' : '') + (s.cursor === t.id ? ' cue' : '') + ((s.played || []).includes(t.id) ? ' played' : '');
   el.style.setProperty('--c', t.color);
   el.style.setProperty('--cc', complementary(t.color));
-  el.title = t.notes ? t.notes.slice(0, 300) : '';
-  const note = (t.notes || '').trim().split('\n')[0];
-  el.innerHTML = `<div class="prog"></div>` +
-    `<span class="r-num" title="Placer le curseur ici (prochain son)">${el._n || ''}</span>` +
-    `<span class="r-key">${esc(keyLabel(t.key))}</span>` +
-    `<span class="r-main"><span class="r-name">${esc(tileName(t))}</span>` +
-    (status === 'missing' ? '<span class="r-note warn">Fichier manquant</span>' : status === 'loading' ? '<span class="r-note">Chargement…</span>' : note ? `<span class="r-note">${esc(note)}</span>` : '') + `</span>` +
-    `<span class="r-flags">${tileFlags(t).map(([f, l]) => `<i title="${esc(l)}">${f}</i>`).join('')}</span>` +
+  const note = el.querySelector('.r-note');
+  if (note && note === document.activeElement) {    // note en cours de frappe : on ne reconstruit pas la ligne
+    el.querySelector('.r-name').textContent = tileName(t);
+    updateProgress(i, t);
+    return;
+  }
+  el.innerHTML = `<span class="r-dot" title="Pastille pleine : pas encore joué · vide : déjà joué. Cliquer pour basculer (remettre « non joué »)"></span>` +
+    `<div class="r-card"><div class="prog"></div><canvas class="wf"></canvas>` +
+    `<span class="r-name">${esc(tileName(t))}</span>` +
+    (status === 'missing' ? '<span class="r-warn">Fichier manquant</span>' : status === 'loading' ? '<span class="r-warn">Chargement…</span>' : '') +
     `<span class="t-el"></span><span class="t-rem"></span>` +
-    `<button type="button" class="gear" tabindex="-1" title="Régler">✎</button>`;
+    `<button type="button" class="gear" tabindex="-1" title="Régler">✎</button></div>` +
+    `<textarea class="r-note" rows="2" spellcheck="false" placeholder="Cliquez pour ajouter une note…">${esc(t.notes || '')}</textarea>`;
   el._prog = el.querySelector('.prog');
   el._el = el.querySelector('.t-el');
   el._rem = el.querySelector('.t-rem');
-  el._wf = null;
+  el._wf = el.querySelector('.wf');
+  drawTileWave(el, t);
   updateProgress(i, t);
 }
 function refreshCursor(scroll) {
@@ -1132,9 +1244,10 @@ function refreshCursor(scroll) {
   const s = curSet();
   let cueEl = null;
   tileEls.forEach((el, i) => {
-    const on = !!(s.tiles[i] && s.tiles[i].id === s.cursor);
-    el.classList.toggle('cue', on);
-    if (on) cueEl = el;
+    const t = s.tiles[i];
+    el.classList.toggle('cue', !!(t && t.id === s.cursor));
+    el.classList.toggle('played', !!(t && (s.played || []).includes(t.id)));
+    if (t && t.id === s.cursor) cueEl = el;
   });
   if (scroll && cueEl) cueEl.scrollIntoView({ block: 'nearest' });
   refreshListBar();
@@ -1142,15 +1255,25 @@ function refreshCursor(scroll) {
 function refreshListBar() {
   if (!isList()) return;
   const s = curSet();
-  const bar = grid.querySelector('.list-bar');
-  if (!bar) return;
-  const t = cursorTile(s);
-  bar.querySelector('.list-next').innerHTML = t ? `Prochain : <b style="--c:${esc(t.color)}">${esc(tileName(t))}</b>` : '<i>Fin de la liste</i>';
-  bar.querySelector('[data-act="auto"]').checked = !!s.autoNext;
-  bar.querySelector('[data-act="go"]').disabled = !t;
+  const bar = grid.querySelector('.list-bar'), foot = grid.querySelector('.list-foot');
+  if (!bar || !foot) return;
+  const v = listPlaying(s);
+  const playing = !!(v && voices.get(v.tileId) === v);
+  const tg = bar.querySelector('[data-act="toggle"]');
+  tg.innerHTML = playing ? ICO.pause : ICO.play;
+  tg.classList.toggle('on', playing);
+  const c = cursorTile(s);
+  const cur = playing ? tileById(v.tileId) : c;
+  const lbl = playing ? 'En cours' : c && paused.has(c.id) ? 'En pause' : 'Prochain';
+  bar.querySelector('.list-now').innerHTML = cur ? `${lbl} : <b style="--c:${esc(cur.color)}">${esc(tileName(cur))}</b>` : '<i>Fin de la liste</i>';
   const slots = listSlots(s);
   const tot = slots.reduce((a, i) => a + tileLen(s.tiles[i]), 0);
-  bar.querySelector('.list-sum').textContent = `${slots.length} son${slots.length > 1 ? 's' : ''} · ${fmt(tot)}`;
+  const left = slots.filter(i => !(s.played || []).includes(s.tiles[i].id)).length;
+  bar.querySelector('.list-sum').textContent = `${slots.length} son${slots.length > 1 ? 's' : ''} · ${fmt(tot)}` + (left < slots.length ? ` · ${left} restant${left > 1 ? 's' : ''}` : '');
+  foot.querySelectorAll('[data-act="mode"] button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.playMode || 'queued')));
+  const xr = foot.querySelector('[data-act="xfade"]');
+  if (document.activeElement !== xr) xr.value = s.xfade || 0;
+  foot.querySelector('.xf output').textContent = (+s.xfade || 0).toFixed(1) + ' s';
 }
 function updateProgress(i, t) {
   const el = tileEls[i];
@@ -1178,7 +1301,8 @@ function updateProgress(i, t) {
 let pillEls = new Map();
 function renderPills() {
   const box = $('#pills');
-  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime);
+  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime)
+    .filter(v => { const ls = listSetOf(v.tileId); return !ls || (!fading.has(v) && listPlaying(ls) === v); });
   box.innerHTML = '';
   pillEls = new Map();
   for (const v of list) {
@@ -1204,7 +1328,7 @@ function renderPills() {
       stopVoice(v.tileId, fade ? fd : 0, true);   // ◢ : fondu · ailleurs : coupure nette
     });
     chain.appendChild(b);
-    if (!isFading) {
+    if (!isFading && !v.autoQ) {
       v.queue.forEach((qid, qi) => {
         const qt = tileById(qid);
         if (!qt) return;
@@ -2689,15 +2813,27 @@ async function exportAll() {
   } catch (e) { console.warn(e); toast('Export impossible'); }
 }
 async function importFile(file, quiet) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { toast('Fichier de sauvegarde invalide'); return false; }
+  return importData(data, async f => (f.data != null ? b64ToAb(f.data) : null));
+}
+// Charge une sauvegarde : `getData(f)` renvoie le contenu audio de chaque son (ArrayBuffer ou null)
+async function importData(data, getData) {
   try {
-    const data = JSON.parse(await file.text());
     if (!data || data.app !== 'cartouchier' || !data.state) throw new Error('format');
     stopAll(0); stopPreview();
     edId = null; sel = null; view = null;
-    buffers.clear(); failed.clear(); memFiles.clear(); b64Cache.clear(); picked.clear();
+    buffers.clear(); failed.clear(); memFiles.clear(); picked.clear(); bkMeta.clear();
     if (persist) { try { await DB.clear('files'); } catch (e) { persist = false; } }
-    for (const [id, f] of Object.entries(data.files || {})) {
-      const rec = { name: f.name, type: f.type, data: b64ToAb(f.data) };
+    const entries = Object.entries(data.files || {});
+    let missing = 0, k = 0;
+    for (const [id, f] of entries) {
+      if (++k % 5 === 0) toast(`Chargement des sons… ${k}/${entries.length}`);
+      let ab = null;
+      try { ab = await getData(f); } catch (e) { ab = null; }
+      if (!ab) { missing++; continue; }
+      const rec = { name: f.name, type: f.type, data: ab };
+      bkMeta.set(id, { name: f.name, type: f.type });
       if (persist) { try { await DB.put('files', id, rec); continue; } catch (e) { persist = false; } }
       memFiles.set(id, rec);
     }
@@ -2706,7 +2842,7 @@ async function importFile(file, quiet) {
     cueMaster.gain.value = dbToGain(state.cueDb);
     syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme();
     save(); render(); fillEditor(); updateStatus(); menuDlg.close();
-    toast('Sauvegarde chargée');
+    toast(missing ? `Sauvegarde chargée · ${missing} son(s) introuvable(s) dans la sauvegarde` : 'Sauvegarde chargée');
     preload();
     return true;
   } catch (e) { console.warn(e); toast('Fichier de sauvegarde invalide'); return false; }
@@ -2808,12 +2944,20 @@ function bindUI() {
   // Mode maintien : le son part dès l'appui et s'arrête au relâchement.
   grid.addEventListener('pointerdown', e => {
     wake();
-    if (e.button !== 0 || e.target.closest('.gear, .list-bar')) return;
-    // liste : le numéro de ligne place le curseur sans lancer le son
-    const num = e.target.closest('.r-num');
+    if (e.button !== 0 || e.target.closest('.gear, .list-bar, .list-foot, .r-note')) return;
+    // liste : la pastille sélectionne le son sans le lancer
+    const num = e.target.closest('.r-dot');
     if (num) {
       const t = curSet().tiles[+num.closest('.tile').dataset.i];
-      if (t) { e.preventDefault(); setCursor(curSet(), t.id); suppressClickUntil = performance.now() + 400; }
+      if (t) {
+        e.preventDefault();
+        const s = curSet();
+        if (!Array.isArray(s.played)) s.played = [];
+        const k = s.played.indexOf(t.id);
+        if (k >= 0) s.played.splice(k, 1); else if (!voices.has(t.id)) s.played.push(t.id);
+        save(); refreshCursor();
+        suppressClickUntil = performance.now() + 400;
+      }
       return;
     }
     const el = e.target.closest('.tile');
@@ -2845,7 +2989,7 @@ function bindUI() {
     pickAnchor = i;
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, slot: +el.dataset.i, tile: t, el, drag: false, holdStarted: false };
     try { el.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
-    if (t.hold && !editing) { triggerTile(t); press.holdStarted = true; }
+    if (t.hold && !editing && !isList()) { triggerTile(t); press.holdStarted = true; }
   });
   window.addEventListener('pointermove', e => {
     if (lasso && e.pointerId === lasso.id) {
@@ -2884,6 +3028,7 @@ function bindUI() {
     press = null;
     if (p.holdStarted) { releaseHold(p.tile); return; }
     if (editing) openEditor(p.tile.id);
+    else if (isList()) rowClick(p.tile);
     else triggerTile(p.tile);
   });
   window.addEventListener('pointercancel', e => {
@@ -2894,10 +3039,15 @@ function bindUI() {
   });
   grid.addEventListener('click', e => {
     const act = e.target.closest('[data-act]');
-    if (act && act.tagName === 'BUTTON') {
-      const s = curSet();
-      if (act.dataset.act === 'go') { wake(); listGo(); }
-      else if (act.dataset.act === 'top') { const sl = listSlots(s); setCursor(s, sl.length ? s.tiles[sl[0]].id : null); }
+    if (act) {
+      const s = curSet(), a = act.dataset.act;
+      wake();
+      if (a === 'prev') listPrev();
+      else if (a === 'next') listNext();
+      else if (a === 'toggle') listToggle();
+      else if (a === 'stop') listStop();
+      else if (a === 'reset') listReset();
+      else if (a === 'mode') { const b = e.target.closest('button'); if (b) setPlayMode(s, b.dataset.v); }
       return;
     }
     if (performance.now() < suppressClickUntil) return;
@@ -2909,9 +3059,19 @@ function bindUI() {
     if (t && e.target.closest('.gear')) { openEditor(t.id); return; }
     // une case vide ne réagit pas au simple clic (il sert à désélectionner) : double-clic pour ajouter
   });
-  grid.addEventListener('change', e => {
-    if (e.target.dataset.act === 'auto') { setAutoNext(curSet(), e.target.checked); e.target.blur(); }
+  grid.addEventListener('input', e => {
+    if (e.target.dataset.act === 'xfade') { setListXfade(curSet(), e.target.value); return; }
+    const note = e.target.closest('.r-note');
+    if (note) {   // note éditée directement dans la liste
+      const t = curSet().tiles[+note.closest('.tile').dataset.i];
+      if (!t) return;
+      t.notes = note.value;
+      save();
+      if (t.id === edId) { $('#edNotes').value = t.notes; $('#notesTab').classList.toggle('has', !!t.notes.trim()); }
+    }
   });
+  grid.addEventListener('change', e => { if (e.target.dataset.act === 'xfade') e.target.blur(); });
+  grid.addEventListener('keydown', e => { if (e.target.closest('.r-note') && e.key === 'Escape') e.target.blur(); });
   grid.addEventListener('dblclick', e => {
     const el = e.target.closest('.tile.empty');
     if (!el || el.classList.contains('add')) return;
@@ -3031,12 +3191,16 @@ function bindUI() {
       moveCursor(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
-    // Liste : Entrée, ou Espace s'il n'est pas un raccourci de cartouche, lance le son suivant
-    if (isList() && !e.altKey && (e.code === 'Enter' || e.code === 'NumpadEnter' ||
-        (e.code === 'Space' && !curSet().tiles.some((t, i) => t && i < cellCount(curSet()) && t.key === 'Space')))) {
-      e.preventDefault();
-      if (!e.repeat) listGo(e.code);
-      return;
+    // Liste : Espace = suivant · Entrée = lancer le son sélectionné · pas de raccourcis de cartouches
+    if (isList()) {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.code === 'Space') listNext();
+        else { const c = cursorTile(); if (c) playRow(c, !paused.has(c.id)); }
+        return;
+      }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       if (tg && tg.type === 'range') return;
@@ -3091,31 +3255,100 @@ async function preload() {
 // ---------- Sauvegarde permanente dans un fichier (Chrome / Edge) ----------
 // L'emplacement est choisi une fois ; ensuite chaque modification y est écrite
 // automatiquement (quelques secondes après la dernière modification).
-const CAN_FS = typeof window.showSaveFilePicker === 'function';
-const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '' };
-const b64Cache = new Map();   // sons déjà encodés, pour ne pas tout réencoder à chaque sauvegarde
-async function fileB64(id) {
-  if (b64Cache.has(id)) return b64Cache.get(id);
-  const rec = await getFile(id);
-  if (!rec) return null;
-  const v = { name: rec.name, type: rec.type, data: await abToB64(rec.data) };
-  b64Cache.set(id, v);
-  return v;
-}
+// Format dossier (recommandé) : <dossier>/cartouchier.json (sets, réglages, notes)
+// + <dossier>/sons/<id>__<nom du fichier> (les sons tels quels, écrits une seule fois).
+// Un son n'est jamais modifié sur place (une édition crée un nouveau son) : seuls les nouveaux sons
+// sont écrits, et ceux qui ne servent plus sont retirés. L'ancien format (un seul .json) reste géré.
+const CAN_FS = typeof window.showDirectoryPicker === 'function';
+const BK_JSON = 'cartouchier.json', BK_DIR = 'sons';
+const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '', progress: '' };
+const bkMeta = new Map();   // id -> { name, type } des sons (pour réécrire le .json sans relire l'audio)
+const isFolder = () => !!(bk.handle && bk.handle.kind === 'directory');
 async function buildBackupBlob() {
   const used = usedFileIds();
   const parts = ['{"app":"cartouchier","version":3,"savedAt":', JSON.stringify(new Date().toISOString()),
     ',"state":', JSON.stringify(state), ',"files":{'];
   let first = true;
   for (const id of used) {
-    const f = await fileB64(id);
-    if (!f) continue;
-    parts.push((first ? '' : ',') + JSON.stringify(id) + ':' + JSON.stringify(f));
+    const rec = await getFile(id);
+    if (!rec) continue;
+    parts.push((first ? '' : ',') + JSON.stringify(id) + ':' + JSON.stringify({ name: rec.name, type: rec.type, data: await abToB64(rec.data) }));
     first = false;
   }
   parts.push('}}');
-  for (const id of [...b64Cache.keys()]) if (!used.has(id)) b64Cache.delete(id);
   return new Blob(parts, { type: 'application/json' });
+}
+const EXT_OF = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/aiff': 'aiff', 'audio/x-aiff': 'aiff',
+  'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/webm': 'webm' };
+function soundFileName(id, rec) {
+  let n = String(rec.name || 'son').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || 'son';
+  if (!/\.[a-z0-9]{2,4}$/i.test(n)) n += '.' + (EXT_OF[rec.type] || 'audio');
+  if (n.length > 90) { const ext = n.slice(n.lastIndexOf('.')); n = n.slice(0, 90 - ext.length) + ext; }
+  return id + '__' + n;
+}
+async function readFolderJson(dir) {
+  try {
+    const fh = await dir.getFileHandle(BK_JSON);
+    return JSON.parse(await (await fh.getFile()).text());
+  } catch (e) { return null; }
+}
+async function writeFolder(dir) {
+  const used = usedFileIds();
+  const sons = await dir.getDirectoryHandle(BK_DIR, { create: true });
+  const have = new Map();   // id -> nom du fichier déjà présent
+  for await (const [name, h] of sons.entries()) {
+    if (h.kind === 'file' && name.includes('__')) have.set(name.slice(0, name.indexOf('__')), name);
+  }
+  if (!bkMeta.size) {        // première écriture depuis l'ouverture : on reprend les noms du .json existant
+    const prev = await readFolderJson(dir);
+    if (prev && prev.files) for (const [id, f] of Object.entries(prev.files)) bkMeta.set(id, { name: f.name, type: f.type });
+  }
+  const files = {};
+  const todo = [...used].filter(id => !have.has(id) || !bkMeta.has(id));
+  let k = 0;
+  for (const id of used) {
+    let name = have.get(id);
+    if (!name || !bkMeta.has(id)) {
+      const rec = await getFile(id);
+      if (!rec) continue;
+      bkMeta.set(id, { name: rec.name, type: rec.type });
+      if (!name) {
+        k++; bk.progress = todo.length > 1 ? ` (${k}/${todo.length})` : ''; bkUI();
+        name = soundFileName(id, rec);
+        const fh = await sons.getFileHandle(name, { create: true });
+        const w = await fh.createWritable();
+        await w.write(rec.data);
+        await w.close();
+        have.set(id, name);
+      }
+    }
+    const m = bkMeta.get(id);
+    files[id] = { name: m.name, type: m.type, path: BK_DIR + '/' + name };
+  }
+  bk.progress = '';
+  const json = JSON.stringify({ app: 'cartouchier', version: 4, savedAt: new Date().toISOString(), state, files });
+  const jh = await dir.getFileHandle(BK_JSON, { create: true });
+  const w = await jh.createWritable();
+  await w.write(new Blob([json], { type: 'application/json' }));
+  await w.close();
+  // sons qui ne servent plus (supprimés ou remplacés par une version éditée)
+  for (const [id, name] of have) {
+    if (used.has(id)) continue;
+    try { await sons.removeEntry(name); } catch (e) { /* rien */ }
+    bkMeta.delete(id);
+  }
+}
+async function importFolder(dir) {
+  const data = await readFolderJson(dir);
+  if (!data) { toast(`Aucune sauvegarde (${BK_JSON}) dans ce dossier`); return false; }
+  return importData(data, async f => {
+    if (f.data != null) return b64ToAb(f.data);
+    if (!f.path) return null;
+    const parts = f.path.split('/');
+    let d = dir;
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+    return (await (await d.getFileHandle(parts[parts.length - 1])).getFile()).arrayBuffer();
+  });
 }
 async function bkInit() {
   if (!CAN_FS) { bkUI(); return; }
@@ -3140,66 +3373,77 @@ async function writeBackup() {
   if (bk.perm !== 'granted') { bkUI(); return; }
   bk.writing = true; bk.dirty = false; bkUI();
   try {
-    const blob = await buildBackupBlob();
-    const w = await bk.handle.createWritable();
-    await w.write(blob);
-    await w.close();
+    if (isFolder()) await writeFolder(bk.handle);
+    else {                    // ancien format : un seul fichier .json
+      const blob = await buildBackupBlob();
+      const w = await bk.handle.createWritable();
+      await w.write(blob);
+      await w.close();
+    }
     bk.last = Date.now(); bk.error = '';
   } catch (e) {
     console.warn(e);
     bk.error = e.message || 'erreur';
     bk.dirty = true;
   }
-  bk.writing = false;
+  bk.writing = false; bk.progress = '';
   bkUI();
 }
 async function bkAuthorize() {
   if (!bk.handle) return;
   try { bk.perm = await bk.handle.requestPermission({ mode: 'readwrite' }); } catch (e) { /* refusé */ }
   if (bk.perm === 'granted') { bk.dirty = true; await writeBackup(); }
-  else toast('Accès au fichier de sauvegarde refusé');
+  else toast('Accès à la sauvegarde refusé');
   bkUI();
 }
-const BK_TYPES = [{ description: 'Sauvegarde du Cartouchier', accept: { 'application/json': ['.json'] } }];
 async function bkSetHandle(h) {
   bk.handle = h; bk.perm = 'granted';
-  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce fichier : à refaire à la prochaine ouverture'); }
+  bkMeta.clear();
+  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce dossier : à refaire à la prochaine ouverture'); }
+}
+async function pickFolder() {
+  const h = await window.showDirectoryPicker({ id: 'cartouchier-sauvegarde', mode: 'readwrite' });
+  if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted' &&
+      (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('refus');
+  return h;
 }
 async function bkChoose() {
   try {
-    const h = await window.showSaveFilePicker({ suggestedName: 'cartouchier-sauvegarde.json', types: BK_TYPES });
+    const h = await pickFolder();
+    if (await readFolderJson(h)) {
+      toast('Ce dossier contient déjà une sauvegarde : utilisez « Reprendre une sauvegarde existante », ou choisissez un dossier vide');
+      return;
+    }
     await bkSetHandle(h);
     bk.dirty = true;
+    toast(`Sauvegarde permanente dans le dossier « ${h.name} » : copie des sons…`);
     await writeBackup();
-    toast(`Sauvegarde permanente : ${h.name}`);
-  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser cet emplacement'); }
+    if (!bk.error) toast(`Sauvegarde permanente : dossier « ${h.name} »`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce dossier'); }
   bkUI();
 }
 async function bkOpenExisting() {
   try {
-    const [h] = await window.showOpenFilePicker({ types: BK_TYPES, multiple: false });
-    if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Accès au fichier refusé'); return; }
-    const file = await h.getFile();
-    if (file.size > 0) {
-      const ok = await importFile(file, true);
-      if (!ok) return;
-    }
+    const h = await pickFolder();
+    if (!(await importFolder(h))) return;
     await bkSetHandle(h);
     bk.dirty = true;
     await writeBackup();
-    toast(`Sauvegarde permanente : ${h.name}`);
-  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce fichier'); }
+    toast(`Sauvegarde permanente : dossier « ${h.name} »`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce dossier'); }
   bkUI();
 }
 async function bkRestore() {
   if (!bk.handle) return;
   try {
     if ((await bk.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
-    await importFile(await bk.handle.getFile());
-  } catch (e) { toast('Lecture du fichier de sauvegarde impossible'); }
+    if (isFolder()) { bkMeta.clear(); await importFolder(bk.handle); }
+    else await importFile(await bk.handle.getFile());
+  } catch (e) { toast('Lecture de la sauvegarde impossible'); }
 }
 function bkStop() {
   bk.handle = null; bk.dirty = false; clearTimeout(bk.timer);
+  bkMeta.clear();
   DB.del('kv', 'backupHandle').catch(() => {});
   bkUI();
 }
@@ -3211,7 +3455,7 @@ function bkUI() {
   let txt = '', cls = '';
   if (has) {
     if (bk.perm !== 'granted') { txt = `Sauvegarde « ${name} » en pause : cliquer pour autoriser`; cls = 'warn'; }
-    else if (bk.writing) txt = 'Sauvegarde…';
+    else if (bk.writing) txt = 'Sauvegarde…' + bk.progress;
     else if (bk.error) { txt = `Échec de la sauvegarde : cliquer pour réessayer`; cls = 'warn'; }
     else if (bk.dirty) txt = 'Modifications en attente de sauvegarde…';
     else if (bk.last) txt = `Sauvegardé dans « ${name} » à ${hhmm(bk.last)}`;
@@ -3223,7 +3467,7 @@ function bkUI() {
   updateStatus();
   // préférences
   if (!$('#bkFile')) return;
-  $('#bkFile').textContent = has ? name : 'aucun';
+  $('#bkFile').textContent = has ? (isFolder() ? '📁 ' + name : name + ' (ancien format : un seul fichier)') : 'aucun';
   $('#bkAuth').hidden = !has || bk.perm === 'granted';
   $('#bkNow').hidden = !has || bk.perm !== 'granted';
   $('#bkRestore').hidden = !has;
@@ -3231,10 +3475,11 @@ function bkUI() {
   $('#bkChoose').hidden = !CAN_FS;
   $('#bkOpen').hidden = !CAN_FS;
   $('#bkHint').textContent = !CAN_FS
-    ? 'La sauvegarde permanente dans un fichier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
-    : !has ? 'Choisissez où enregistrer le fichier (par exemple un dossier iCloud ou une clé USB). Ensuite, chaque modification y est sauvegardée automatiquement.'
-      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à ce fichier à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
-        : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. « Utiliser un fichier existant » charge son contenu à la place du contenu actuel.`;
+    ? 'La sauvegarde permanente dans un dossier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
+    : !has ? 'Choisissez un dossier vide (par exemple dans iCloud Drive ou sur une clé USB). Le Cartouchier y range cartouchier.json (sets, réglages, notes) et un sous-dossier « sons » avec les fichiers audio tels quels. Ensuite, chaque modification y est sauvegardée automatiquement.'
+      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
+        : !isFolder() ? 'Ancien format : tout est réécrit dans un seul gros fichier à chaque modification. Cliquez « Choisir un dossier… » pour passer au format dossier (les sons ne sont alors écrits qu’une fois).'
+          : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. Seuls les sons nouveaux ou modifiés sont écrits.`;
 }
 function bindBackup() {
   $('#bkChoose').addEventListener('click', bkChoose);
@@ -3420,7 +3665,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '23';
+const APP_VERSION = '26';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

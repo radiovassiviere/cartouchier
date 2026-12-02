@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="23">
-<link rel="stylesheet" href="app/style.css?v=23">
+<meta name="app-version" content="26">
+<link rel="stylesheet" href="app/style.css?v=26">
 </head>
 <body>
 <header class="top">
@@ -40,7 +40,7 @@
       <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>
     </button>
     <span class="tb-sep"></span>
-    <button id="viewBtn" class="ibtn" title="Liste de lecture : afficher ce set en liste (sons dans l'ordre, curseur, Espace = suivant). Recliquer pour revenir au cartouchier." aria-label="Liste de lecture" aria-pressed="false">
+    <button id="viewBtn" class="ibtn" title="Liste de lecture : ce set devient une playlist (un son à la fois, précédent / suivant, enchaînement). Recliquer pour revenir au cartouchier." aria-label="Liste de lecture" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path class="fill" d="M3 4.5v3l2.5-1.5zM3 10.5v3l2.5-1.5zM3 16.5v3l2.5-1.5z"/></svg>
     </button>
     <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
@@ -72,7 +72,7 @@
       <div class="row">Affichage
         <div class="seg" id="setView" role="group" aria-label="Affichage du set">
           <button type="button" data-v="grid" title="Cartouchier : grille de cartouches">Grille</button>
-          <button type="button" data-v="list" title="Liste de lecture : sons dans l'ordre, lancés un par un (Espace)">Liste</button>
+          <button type="button" data-v="list" title="Liste de lecture : playlist, un son à la fois">Liste</button>
         </div>
       </div>
       <div class="row pair">
@@ -323,14 +323,14 @@
     <p class="hint" id="outHint"></p>
     <h3>Sauvegarde</h3>
     <div class="bk-box">
-      <div class="row"><span>Fichier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
+      <div class="row"><span>Dossier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
       <div class="row">
-        <button type="button" id="bkChoose" class="btn small" title="Choisir le dossier et le nom du fichier où le Cartouchier se sauvegarde en continu">Choisir l'emplacement…</button>
-        <button type="button" id="bkOpen" class="btn small" title="Reprendre un fichier de sauvegarde déjà créé : son contenu est chargé, puis il est tenu à jour">Utiliser un fichier existant…</button>
+        <button type="button" id="bkChoose" class="btn small" title="Choisir un dossier vide où le Cartouchier se sauvegarde en continu (réglages + sons en fichiers audio)">Choisir un dossier…</button>
+        <button type="button" id="bkOpen" class="btn small" title="Reprendre un dossier de sauvegarde déjà créé (par exemple sur un autre ordinateur) : son contenu est chargé à la place du contenu actuel, puis il est tenu à jour">Reprendre une sauvegarde existante…</button>
         <button type="button" id="bkAuth" class="btn small primary" hidden>Autoriser l'accès</button>
         <button type="button" id="bkNow" class="btn small" hidden>Sauvegarder maintenant</button>
-        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu du fichier de sauvegarde à la place du contenu actuel">Restaurer depuis ce fichier</button>
-        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder dans ce fichier (le fichier n'est pas effacé)">Arrêter</button>
+        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu de la sauvegarde à la place du contenu actuel">Restaurer depuis la sauvegarde</button>
+        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder à cet endroit (rien n'est effacé)">Arrêter</button>
       </div>
       <p class="hint" id="bkHint"></p>
     </div>
@@ -344,7 +344,7 @@
       <li>Les 4 premières lignes de la grille : rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; lignes 5 à 8 : les mêmes touches avec <kbd>⌥</kbd></li>
       <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
       <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
-      <li>Liste de lecture : <kbd>Espace</kbd> ou <kbd>Entrée</kbd> lance le son suivant · <kbd>↑</kbd> <kbd>↓</kbd> déplacent le curseur · clic sur le numéro : placer le curseur · glisser une ligne : changer l'ordre</li>
+      <li>Liste de lecture : <kbd>Espace</kbd> son suivant · <kbd>Entrée</kbd> lancer le son sélectionné · <kbd>↑</kbd> <kbd>↓</kbd> sélectionner · clic sur une ligne : la lancer (ou l'arrêter) · clic sur la pastille : marquer joué / non joué · glisser une ligne : changer l'ordre</li>
       <li>Glisser une cartouche : la déplacer (échange avec une case pleine) · avec <kbd>⌥</kbd> : la copier · sur un set : l'y copier (avec <kbd>⌘</kbd> : l'y déplacer)</li>
       <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
       <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
@@ -358,6 +358,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=23"></script>
+<script src="app/app.js?v=26"></script>
 </body>
 </html>
