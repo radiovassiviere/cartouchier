@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="28">
-<link rel="stylesheet" href="app/style.css?v=28">
+<meta name="app-version" content="27">
+<link rel="stylesheet" href="app/style.css?v=27">
 </head>
 <body>
 <header class="top">
@@ -233,8 +233,7 @@
         <section class="side-sec fx-mod" data-mod="comp" hidden>
           <div class="fx-mod-head"><h3 class="h-check"><label><input type="checkbox" id="cOn"> Compresseur</label></h3></div>
           <div id="compBody">
-            <div class="fx-graph dyn"><canvas id="cCurve"></canvas></div>
-            <p class="hint">En gris : niveau d'entrée · en vert : réduction de gain. Faites glisser la ligne pour régler le seuil.</p>
+            <div class="fx-graph small"><canvas id="cCurve"></canvas></div>
             <label class="row">Préréglage
               <select id="cPreset">
                 <option value="">Personnalisé</option>
@@ -424,6 +423,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=28"></script>
+<script src="app/app.js?v=27"></script>
 </body>
 </html>
