@@ -129,63 +129,8 @@ const DB = (() => {
 let persist = true;
 
 // ---------- État ----------
-// view : 'grid' (cartouchier) ou 'list' (liste de lecture) · cursor : prochain son de la liste
-// playMode : 'queued' (on lance chaque son) ou 'continuous' (enchaînement) · xfade : fondu enchaîné de la liste
-// cursor : son en cours ou prochain son · played : sons déjà joués
-function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [], view: 'grid', playMode: 'queued', xfade: 0, cursor: null, played: [] }; }
+function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [] }; }
 function defaultComp() { return Object.assign({ on: false, preset: 'voice' }, COMP_PRESETS.voice); }
-// ---------- Effets (EQ, limiteur) : données ----------
-// Bandes d'EQ : coupe-bas, plateau grave, 3 cloches, plateau aigu, coupe-haut
-const EQ_TYPES = [
-  ['highpass', 'Coupe-bas'], ['lowshelf', 'Plateau grave'], ['peaking', 'Cloche'],
-  ['notch', 'Coupe-bande'], ['highshelf', 'Plateau aigu'], ['lowpass', 'Coupe-haut'],
-];
-const EQ_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#38d9a9', '#4dabf7', '#b197fc'];
-const EQ_FLAT = [
-  { on: false, type: 'highpass', freq: 80, gain: 0, q: 0.71, slope: 12 },
-  { on: true, type: 'lowshelf', freq: 120, gain: 0, q: 0.71 },
-  { on: true, type: 'peaking', freq: 400, gain: 0, q: 1 },
-  { on: true, type: 'peaking', freq: 1500, gain: 0, q: 1 },
-  { on: true, type: 'peaking', freq: 4000, gain: 0, q: 1 },
-  { on: true, type: 'highshelf', freq: 9000, gain: 0, q: 0.71 },
-  { on: false, type: 'lowpass', freq: 16000, gain: 0, q: 0.71, slope: 12 },
-];
-// Préréglages d'EQ : modifications par rapport à l'EQ plat (indice de bande -> réglages)
-const EQ_PRESETS = {
-  flat:     { name: 'Plat', b: {} },
-  voice:    { name: 'Voix parlée', b: { 0: { on: true, freq: 90, slope: 24 }, 2: { freq: 300, gain: -2.5, q: 1.2 }, 4: { freq: 3500, gain: 3, q: 0.9 }, 5: { freq: 10000, gain: 2 } } },
-  warm:     { name: 'Voix chaude', b: { 0: { on: true, freq: 70 }, 1: { freq: 150, gain: 2.5 }, 3: { freq: 2500, gain: -1.5, q: 1.4 }, 5: { freq: 9000, gain: -1.5 } } },
-  presence: { name: 'Présence / clarté', b: { 0: { on: true, freq: 100 }, 2: { freq: 250, gain: -3, q: 1 }, 4: { freq: 5000, gain: 4, q: 0.8 }, 5: { freq: 12000, gain: 3 } } },
-  phone:    { name: 'Téléphone', b: { 0: { on: true, freq: 300, slope: 24 }, 3: { freq: 1500, gain: 4, q: 0.8 }, 6: { on: true, freq: 3400, slope: 24 } } },
-  mud:      { name: 'Enlever le grave boueux', b: { 0: { on: true, freq: 80 }, 2: { freq: 220, gain: -4, q: 1.3 }, 3: { freq: 500, gain: -2, q: 1.4 } } },
-  bed:      { name: 'Tapis sous la voix', b: { 0: { on: true, freq: 60 }, 3: { freq: 2000, gain: -5, q: 0.7 }, 4: { freq: 4000, gain: -3, q: 0.8 } } },
-};
-function eqPreset(key) {
-  const p = EQ_PRESETS[key] || EQ_PRESETS.flat;
-  return EQ_FLAT.map((b, i) => Object.assign({}, b, p.b[i] || {}));
-}
-function defaultEq() { return { on: false, preset: 'flat', bands: eqPreset('flat') }; }
-function defaultLim() { return { on: false, ceiling: -1, drive: 0, release: 100 }; }
-function defaultFx() { return { order: ['eq', 'comp'], eq: defaultEq(), lim: defaultLim() }; }
-function normFx(f) {
-  f = f || {};
-  const out = defaultFx();
-  if (Array.isArray(f.order) && f.order.length === 2 && f.order.includes('eq') && f.order.includes('comp')) out.order = f.order.slice();
-  if (f.eq) {
-    out.eq.on = !!f.eq.on; out.eq.preset = f.eq.preset || '';
-    if (Array.isArray(f.eq.bands)) out.eq.bands = EQ_FLAT.map((b, i) => Object.assign({}, b, f.eq.bands[i] || {}));
-  }
-  if (f.lim) Object.assign(out.lim, f.lim);
-  return out;
-}
-// Préréglages de chaîne complète (EQ + compression + limiteur)
-const FX_PRESETS = {
-  none:   { name: 'Aucun effet', eq: null, comp: null, lim: null },
-  voice:  { name: 'Voix parlée', eq: 'voice', comp: 'voice', lim: -1 },
-  phone:  { name: 'Voix téléphone', eq: 'phone', comp: 'radio', lim: -1 },
-  jingle: { name: 'Jingle percutant', eq: 'presence', comp: 'radio', lim: -0.5 },
-  bed:    { name: 'Tapis musical (sous la voix)', eq: 'bed', comp: 'light', lim: -3 },
-};
 function newTile(slot, cols) {
   return {
     id: uid(), name: '', color: COLORS[7],
@@ -193,26 +138,23 @@ function newTile(slot, cols) {
     volDb: 0, normDb: 0, loop: false, solo: false, hold: false, mode: 'toggle',
     stopMode: 'cut', fadeIn: 0, fadeOut: 1.5, fadeAtEnd: false,
     trimStart: 0, trimEnd: 0, key: defaultKey(slot, cols),
-    comp: defaultComp(), fx: defaultFx(),
+    comp: defaultComp(),
   };
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
-  fxPresets: [], skipSilence: false, silenceDb: -50,
-  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' },
+  outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' },
 };
 function normalize(s) {
-  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], skipSilence: false, silenceDb: -50, outputId: '', cueOutputId: '' }, s);
-  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' }, s.ui || {});
-  if (!Array.isArray(out.fxPresets)) out.fxPresets = [];
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], outputId: '', cueOutputId: '' }, s);
+  out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
   out.sets = (s.sets || []).map(set => {
     const ns = Object.assign(newSet(set.name || 'Set'), set);
     ns.tiles = (set.tiles || []).map((t, i) => {
       if (!t) return null;
       const nt = Object.assign(newTile(i, ns.cols), t);
       nt.comp = Object.assign(defaultComp(), t.comp || {});
-      nt.fx = normFx(t.fx);
       nt.history = Array.isArray(t.history) ? t.history : [];
       nt.key = legacyKey(t.key);      // anciens raccourcis (lettre) -> position de touche
       if (!t.stopMode) {            // anciennes sauvegardes
@@ -253,34 +195,7 @@ let dragView = null;   // { arr, keys, dest:Set }
 const tileAt = i => (dragView ? dragView.arr[i] : curSet().tiles[i]) || null;
 const slotOf = id => (dragView ? dragView.arr : curSet().tiles).findIndex(t => t && t.id === id);
 const tileEnd = t => (t.trimEnd > 0 ? t.trimEnd : t.duration);
-// Silence de début (option globale) : la lecture démarre à l'arrivée réelle du son.
-// Le silence est détecté sur le fichier (premier échantillon au-dessus du seuil), avec 10 ms de marge.
-const silCache = new WeakMap();
-function leadSilence(buf, from) {
-  const db = state.silenceDb != null ? state.silenceDb : -50, thr = Math.pow(10, db / 20);
-  let m = silCache.get(buf);
-  if (!m) silCache.set(buf, (m = new Map()));
-  const k = from + '|' + db;
-  if (m.has(k)) return m.get(k);
-  const sr = buf.sampleRate, i0 = Math.max(0, Math.floor(from * sr));
-  let hit = buf.length;
-  for (let c = 0; c < buf.numberOfChannels; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = i0; i < hit; i++) if (d[i] > thr || d[i] < -thr) { hit = i; break; }
-  }
-  const r = hit >= buf.length ? from : Math.max(from, hit / sr - 0.01);   // son entièrement silencieux : on ne saute rien
-  m.set(k, r);
-  return r;
-}
-// Début effectif de lecture : point de début, ou arrivée du son si l'option est active
-function tileStart(t) {
-  const s = t.trimStart || 0;
-  if (!state.skipSilence) return s;
-  const buf = buffers.get(t.fileId);
-  if (!buf) return s;
-  return clamp(leadSilence(buf, s), s, Math.max(s, tileEnd(t) - 0.05));
-}
-const tileLen = t => Math.max(0, tileEnd(t) - tileStart(t));
+const tileLen = t => Math.max(0, tileEnd(t) - (t.trimStart || 0));
 const tileName = t => (t ? t.name || stripExt(t.fileName) || 'Sans titre' : '');
 const stopFade = t => (t && t.stopMode === 'fade' ? (t.fadeOut || 0) : 0);
 
@@ -475,74 +390,24 @@ const paused = new Map();   // tileId -> position (s)
 const pausedQueues = new Map(); // tileId -> file d'attente conservée pendant la pause
 let preview = null;         // pré-écoute depuis le panneau de réglages
 
-// Chaîne : source -> fondu -> [EQ] / [compresseur -> compensation] (ordre réglable)
-//          -> volume -> [limiteur] -> sortie
-// Le bouton « Comparer » (A/B) contourne tous les effets d'un son, le temps de l'écoute.
-let abBypass = null;   // id du son dont les effets sont contournés
-const fxOf = t => (t.fx || (t.fx = defaultFx()));
-const fxActive = t => !!t && abBypass !== t.id;
+// Chaîne : source -> fondu -> [compresseur -> compensation] -> volume -> sortie
 function makeChain(t, c, dest) {
-  const n = { ctx: c, fade: c.createGain(), vol: c.createGain(), out: c.createGain(), comp: null, makeup: null, eq: [], eqSig: '', lim: null };
+  const n = { ctx: c, fade: c.createGain(), vol: c.createGain(), comp: null, makeup: null };
   n.vol.gain.value = dbToGain((t.volDb || 0) + (t.normDb || 0));
-  n.out.connect(dest);
+  n.vol.connect(dest);
   wireChain(n, t);
   return n;
 }
-// Nombre de filtres pour une bande (coupe-bas / coupe-haut 24 dB/oct : deux filtres en série)
-const bandStages = b => ((b.type === 'highpass' || b.type === 'lowpass') && b.slope === 24 ? 2 : 1);
-// Q des filtres coupe-bas / coupe-haut : Butterworth (en dB, comme l'attend Web Audio)
-const BW_Q = { 12: [-3.01], 24: [-5.33, 2.32] };
-function bandQ(b, i) {
-  if (b.type === 'highpass' || b.type === 'lowpass') return BW_Q[b.slope === 24 ? 24 : 12][i];
-  return b.q;
-}
-function setBandNodes(nodes, b, c, now) {
-  const at = c.currentTime;
-  const set = (p, v) => (now ? p.setValueAtTime(v, at) : p.setTargetAtTime(v, at, 0.015));
-  nodes.forEach((f, i) => {
-    if (f.type !== b.type) f.type = b.type;
-    set(f.frequency, clamp(b.freq, 10, c.sampleRate / 2 - 100));
-    set(f.gain, b.gain || 0);
-    set(f.Q, bandQ(b, i));
-  });
-}
 function wireChain(n, t) {
-  const fx = fxOf(t), c = n.ctx, live = fxActive(t);
-  const all = [n.fade, n.vol, ...n.eq.flatMap(e => e.nodes)];
-  if (n.comp) all.push(n.comp, n.makeup);
-  if (n.lim) all.push(n.lim.pre, n.lim.comp, n.lim.trim, n.lim.clip);
-  for (const x of all) { try { x.disconnect(); } catch (e) { /* rien */ } }
-  if (n.anIn) try { n.fade.connect(n.anIn); } catch (e) { /* rien */ }
-  // EQ : on ne recrée les filtres que si la structure change (bandes actives, types, pentes)
-  const bands = fx.eq.bands;
-  const sig = bands.map(b => (b.on ? b.type + bandStages(b) : '-')).join();
-  if (sig !== n.eqSig) {
-    n.eq = bands.map((b, i) => (b.on ? { i, nodes: Array.from({ length: bandStages(b) }, () => c.createBiquadFilter()) } : null)).filter(Boolean);
-    n.eqSig = sig;
+  try { n.fade.disconnect(); } catch (e) { /* rien */ }
+  if (n.comp) { try { n.comp.disconnect(); n.makeup.disconnect(); } catch (e) { /* rien */ } }
+  if (t.comp && t.comp.on) {
+    if (!n.comp) { n.comp = n.ctx.createDynamicsCompressor(); n.makeup = n.ctx.createGain(); }
+    setCompParams(n, t, true);
+    n.fade.connect(n.comp); n.comp.connect(n.makeup); n.makeup.connect(n.vol);
+  } else {
+    n.fade.connect(n.vol);
   }
-  n.eq.forEach(e => setBandNodes(e.nodes, bands[e.i], c, true));
-  let cur = n.fade;
-  const to = x => { cur.connect(x); cur = x; };
-  for (const m of fx.order) {
-    if (m === 'eq' && fx.eq.on && live) n.eq.forEach(e => e.nodes.forEach(to));
-    if (m === 'comp' && t.comp && t.comp.on && live) {
-      if (!n.comp) { n.comp = c.createDynamicsCompressor(); n.makeup = c.createGain(); }
-      setCompParams(n, t, true);
-      n.compIn = cur;
-      if (n.anComp) cur.connect(n.anComp);
-      to(n.comp); to(n.makeup);
-    }
-  }
-  to(n.vol);
-  if (fx.lim.on && live) {
-    if (!n.lim) {
-      n.lim = { pre: c.createGain(), comp: c.createDynamicsCompressor(), trim: c.createGain(), clip: c.createWaveShaper(), ceil: null };
-      n.lim.clip.oversample = '4x';
-    }
-    setLimParams(n, t, true);
-    to(n.lim.pre); to(n.lim.comp); to(n.lim.trim); to(n.lim.clip);
-  }
-  cur.connect(n.out);
 }
 function setCompParams(n, t, now) {
   if (!n.comp) return;
@@ -555,47 +420,6 @@ function setCompParams(n, t, now) {
   set(n.comp.release, c.release / 1000);
   set(n.makeup.gain, dbToGain(c.makeup));
 }
-// Limiteur : gain d'entrée -> compresseur rapide (ratio 20, avec anticipation de 6 ms)
-// -> correction du gain automatique du compresseur Web Audio -> écrêteur de sécurité au plafond
-function setLimParams(n, t, now) {
-  if (!n.lim) return;
-  const l = fxOf(t).lim, L = n.lim, at = n.ctx.currentTime;
-  const set = (p, v) => (now ? p.setValueAtTime(v, at) : p.setTargetAtTime(v, at, 0.02));
-  const ceil = clamp(l.ceiling, -24, 0);
-  set(L.pre.gain, dbToGain(l.drive || 0));
-  set(L.comp.threshold, ceil - 0.5);
-  set(L.comp.knee, 0);
-  set(L.comp.ratio, 20);
-  set(L.comp.attack, 0.001);
-  set(L.comp.release, clamp(l.release, 10, 1000) / 1000);
-  // le compresseur Web Audio ajoute un gain de compensation : (1/gain à 0 dBFS)^0.6
-  const full = (ceil - 0.5) * (1 - 1 / 20);
-  set(L.trim.gain, Math.pow(10, (0.6 * full) / 20));
-  if (L.ceil !== ceil) {
-    const g = Math.pow(10, ceil / 20), N = 4097, curve = new Float32Array(N);
-    for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1; curve[i] = clamp(x, -g, g); }
-    L.clip.curve = curve; L.ceil = ceil;
-  }
-}
-function setFxParams(n, t) {
-  const bands = fxOf(t).eq.bands;
-  n.eq.forEach(e => setBandNodes(e.nodes, bands[e.i], n.ctx, false));
-  setCompParams(n, t);
-  setLimParams(n, t);
-}
-// Analyseurs pour le spectre (créés seulement quand l'onglet Effets les affiche)
-// Niveau à l'entrée du compresseur (vue défilante)
-function ensureCompTap(n) {
-  if (n.anComp) return;
-  n.anComp = n.ctx.createAnalyser(); n.anComp.fftSize = 2048;
-  if (n.compIn) try { n.compIn.connect(n.anComp); } catch (e) { /* rien */ }
-}
-function ensureAnalysers(n) {
-  if (n.anOut) return;
-  const mk = () => { const a = n.ctx.createAnalyser(); a.fftSize = 8192; a.smoothingTimeConstant = 0.75; a.minDecibels = -110; a.maxDecibels = 0; return a; };
-  n.anIn = mk(); n.anOut = mk();
-  n.fade.connect(n.anIn); n.out.connect(n.anOut);
-}
 function chainsOf(id) {
   const out = [];
   const v = voices.get(id);
@@ -604,9 +428,7 @@ function chainsOf(id) {
   return out;
 }
 function disconnectChain(n) {
-  const all = [n.src, n.fade, n.vol, n.out, n.comp, n.makeup, n.anIn, n.anOut, n.anComp, ...n.eq.flatMap(e => e.nodes)];
-  if (n.lim) all.push(n.lim.pre, n.lim.comp, n.lim.trim, n.lim.clip);
-  for (const x of all) if (x) { try { x.disconnect(); } catch (e) { /* rien */ } }
+  try { n.src.disconnect(); n.fade.disconnect(); n.vol.disconnect(); if (n.comp) { n.comp.disconnect(); n.makeup.disconnect(); } } catch (e) { /* rien */ }
 }
 function activeVoice(id) {
   const v = voices.get(id);
@@ -615,9 +437,8 @@ function activeVoice(id) {
   for (const x of fading) if (x.tileId === id) f = x;
   return f;
 }
-function voicePos(v) { return posAt(v, v.ctx.currentTime); }
-function posAt(v, time) {
-  const el = time - v.startTime;
+function voicePos(v) {
+  const el = v.ctx.currentTime - v.startTime;
   if (el < 0) return v.offset;
   let p = v.offset + el;
   if (v.loop) {
@@ -659,21 +480,7 @@ function releaseHold(t) {
 function startTile(t, opts = {}) {
   const buf = buffers.get(t.fileId);
   if (!buf) return null;
-  // Liste de lecture : un seul son à la fois, pas de boucle ni de solo
-  const ls = listSetOf(t.id);
-  const loop = !!t.loop && !ls;
-  let crossIn = 0;
-  if (ls) {
-    const xf = Math.max(0, +ls.xfade || 0);
-    for (const [id, o] of [...voices]) {
-      if (id === t.id || listSetOf(id) !== ls || (o.launched && opts.fromQueue)) continue;
-      o.queue = [];
-      stopVoice(id, xf > 0 ? xf : 0.03);
-      if (xf > 0) crossIn = xf;
-    }
-    for (const id of [...paused.keys()]) if (id !== t.id && listSetOf(id) === ls) { paused.delete(id); pausedQueues.delete(id); refreshTile(id); }
-  }
-  if (t.solo && !ls) {
+  if (t.solo) {
     for (const id of [...voices.keys()]) {
       if (id === t.id) continue;
       const o = tileById(id);
@@ -681,7 +488,7 @@ function startTile(t, opts = {}) {
     }
   }
   const now = Math.max(opts.when || 0, ctx.currentTime + 0.005);
-  const start = clamp(tileStart(t), 0, buf.duration);
+  const start = clamp(t.trimStart || 0, 0, buf.duration);
   const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
   let offset = start;
   let queue = opts.queue || [];
@@ -695,36 +502,31 @@ function startTile(t, opts = {}) {
     if (!opts.queue && pausedQueues.has(t.id)) queue = pausedQueues.get(t.id);
   }
   pausedQueues.delete(t.id);
-  // Liste : ce son devient le son en cours ; en mode continu, le suivant est mis en file
-  let autoQ = false;
-  if (ls) {
-    const nx = nextInList(ls, t.id);
-    ls.cursor = t.id;
-    if (!ls.played.includes(t.id)) ls.played.push(t.id);
-    if (ls.playMode === 'continuous' && nx && !queue.length) { queue = [nx.id]; autoQ = true; }
-    if (ls === curSet()) refreshCursor(true);
-    save();
-  }
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const n = makeChain(t, ctx, master);
   src.connect(n.fade);
-  if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
+  if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
   else src.start(now, offset, end - offset);
-  const fi = opts.fadeIn != null ? opts.fadeIn : Math.max(t.fadeIn || 0, crossIn);
-  let fiEnd = 0;
-  if (fi > 0 && (offset === start || opts.fadeIn != null || crossIn)) {
+  const fi = opts.fadeIn != null ? opts.fadeIn : (t.fadeIn || 0);
+  if (fi > 0 && (offset === start || opts.fadeIn != null)) {
     n.fade.gain.setValueAtTime(0, now);
     n.fade.gain.linearRampToValueAtTime(1, now + fi);
-    fiEnd = now + fi;
   } else n.fade.gain.setValueAtTime(1, now);
-  if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+  if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
     const stopAt = now + (end - offset);
     const fs = Math.max(now + fi, stopAt - t.fadeOut);
     if (fs < stopAt) { n.fade.gain.setValueAtTime(1, fs); n.fade.gain.linearRampToValueAtTime(0, stopAt); }
   }
-  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop, queue, launched: false, fiEnd, autoQ, xfade: ls ? Math.max(0, +ls.xfade || 0) : null });
-  src.onended = () => voiceEnded(voice);
+  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop: t.loop, queue, launched: false });
+  src.onended = () => {
+    if (voices.get(t.id) === voice) {          // fin naturelle
+      voices.delete(t.id);
+      if (!voice.launched && voice.queue.length) advanceQueue(voice);
+      refreshTile(t.id); voicesChanged();
+    }
+    disconnectChain(voice);
+  };
   const old = voices.get(t.id);
   if (old && old !== voice) { // même son déjà en cours (ex. mis en file après lui-même)
     try { old.src.onended = () => disconnectChain(old); } catch (e) { /* rien */ }
@@ -733,78 +535,6 @@ function startTile(t, opts = {}) {
   refreshTile(t.id);
   voicesChanged();
   return voice;
-}
-
-function voiceEnded(voice) {
-  if (voices.get(voice.tileId) === voice) {          // fin naturelle
-    voices.delete(voice.tileId);
-    if (!voice.launched && voice.queue.length) advanceQueue(voice);
-    else {
-      const ls = listSetOf(voice.tileId);
-      if (ls && ls.cursor === voice.tileId && !listPlaying(ls)) {
-        const nx = nextInList(ls, voice.tileId);
-        ls.cursor = nx ? nx.id : null;
-        save();
-        if (ls === curSet()) refreshCursor(true);
-      }
-    }
-    refreshTile(voice.tileId); voicesChanged();
-  }
-  disconnectChain(voice);
-}
-// Réglages modifiés pendant la lecture : le son à l'antenne suit en direct
-// (boucle, début/fin, fondu de fin, fichier édité…). `map` convertit l'ancienne
-// position de lecture en nouvelle (ex. après une coupe dans le fichier).
-function liveSync(t, map) {
-  if (!t) return;
-  if (map && paused.has(t.id)) paused.set(t.id, map(paused.get(t.id)));
-  const v = voices.get(t.id);
-  const buf = v && buffers.get(t.fileId);
-  if (!v || !buf || v.launched || !ctx) { renderPills(); return; }
-  const start = clamp(tileStart(t), 0, buf.duration);
-  const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
-  const when = Math.max(ctx.currentTime + 0.01, v.startTime);
-  const loop = !!t.loop && !listSetOf(t.id);
-  let pos = posAt(v, when);
-  if (map) pos = map(pos);
-  pos = clamp(pos, 0, buf.duration);
-  if (loop) { if (pos >= end) pos = start; }
-  else if (pos >= end - 0.01) {   // la nouvelle fin est déjà dépassée : le son s'arrête
-    stopVoice(t.id, Math.min(stopFade(t), 0.3), true);
-    return;
-  }
-  // nouvelle source, calée à l'échantillon près sur l'ancienne
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.connect(v.fade);
-  if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(when, pos); }
-  else src.start(when, pos, end - pos);
-  const old = v.src;
-  old.onended = () => { try { old.disconnect(); } catch (e) { /* rien */ } };
-  try { old.stop(when); } catch (e) { /* rien */ }
-  Object.assign(v, { src, startTime: when, offset: pos, start, end, loop });
-  src.onended = () => voiceEnded(v);
-  // enveloppe : fin du fondu d'entrée éventuel, puis fondu de fin recalculé
-  const g = v.fade.gain;
-  if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(when);
-  else { const cur = g.value; g.cancelScheduledValues(when); g.setValueAtTime(cur, when); }
-  const up = Math.max(v.fiEnd || 0, when + 0.03);
-  g.linearRampToValueAtTime(1, up);
-  if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
-    const stopAt = when + (end - pos);
-    const fs = Math.max(up, stopAt - t.fadeOut);
-    if (fs < stopAt) { g.setValueAtTime(1, fs); g.linearRampToValueAtTime(0, stopAt); }
-  }
-  refreshTile(t.id);
-  renderPills();
-}
-// Solo activé pendant la lecture : les autres sons s'effacent
-function applySolo(t) {
-  if (!t || !t.solo || !voices.has(t.id)) return;
-  for (const id of [...voices.keys()]) {
-    if (id === t.id) continue;
-    stopVoice(id, Math.max(stopFade(tileById(id)), 0.05));
-  }
 }
 
 // advance = true : un arrêt manuel passe au son suivant de la file
@@ -860,192 +590,6 @@ function stopAll(fadeSec) {
   renderPills();
 }
 
-// ---------- Liste de lecture ----------
-const isList = (s = curSet()) => s.view === 'list';
-function listSlots(s) {
-  const n = cellCount(s), out = [];
-  for (let i = 0; i < n; i++) if (s.tiles[i]) out.push(i);
-  return out;
-}
-function listSetOf(id) {
-  const f = findTile(id);
-  return f && isList(f.set) && f.slot < cellCount(f.set) ? f.set : null;
-}
-function nextInList(s, id) {
-  const n = cellCount(s);
-  let i = s.tiles.findIndex(t => t && t.id === id);
-  if (i < 0) return null;
-  for (i++; i < n; i++) if (s.tiles[i]) return s.tiles[i];
-  return null;
-}
-function cursorTile(s = curSet()) {
-  const t = s.cursor ? s.tiles.find(x => x && x.id === s.cursor) : null;
-  return t && slotOfIn(s, t.id) < cellCount(s) ? t : null;
-}
-const slotOfIn = (s, id) => s.tiles.findIndex(t => t && t.id === id);
-const prevInList = (s, id) => { const sl = listSlots(s); const k = sl.indexOf(slotOfIn(s, id)); return k > 0 ? s.tiles[sl[k - 1]] : null; };
-const firstInList = s => { const sl = listSlots(s); return sl.length ? s.tiles[sl[0]] : null; };
-// Son de la liste en cours de lecture (le plus récent)
-function listPlaying(s) {
-  let v = null;
-  for (const x of voices.values()) if (listSetOf(x.tileId) === s && (!v || x.startTime > v.startTime)) v = x;
-  return v;
-}
-// Sélection (curseur) : ce que la touche Entrée ou ▶ lancera
-function setCursor(s, id) {
-  s.cursor = id || null;
-  save();
-  if (s === curSet()) refreshCursor(true);
-}
-function moveCursor(d) {
-  const s = curSet(), slots = listSlots(s);
-  if (!slots.length) return;
-  const cur = cursorTile(s);
-  let k = cur ? slots.indexOf(slotOfIn(s, cur.id)) : (d > 0 ? -1 : slots.length);
-  k = clamp(k + d, 0, slots.length - 1);
-  setCursor(s, s.tiles[slots[k]].id);
-}
-// Lance une ligne de la liste (reprend là où elle était si elle est en pause)
-function playRow(t, fromStart) {
-  wake();
-  if (!t || !t.fileId) return;
-  if (fromStart) { paused.delete(t.id); pausedQueues.delete(t.id); }
-  if (!buffers.has(t.fileId)) {
-    if (failed.has(t.fileId)) { toast('Fichier manquant : remplacez-le dans les réglages'); return; }
-    toast('Chargement du son…');
-    loadBuffer(t.fileId).then(() => startTile(t)).catch(() => {});
-    return;
-  }
-  if (voices.has(t.id)) { voices.get(t.id).queue = []; stopVoice(t.id, 0.01); }
-  startTile(t);
-}
-// Clic sur une ligne : la lance, ou l'arrête si elle joue déjà
-function rowClick(t) {
-  if (voices.has(t.id)) { stopVoice(t.id, Math.max(stopFade(t), 0.03)); return; }
-  playRow(t);
-}
-function listNext() {
-  const s = curSet();
-  const v = listPlaying(s);
-  let t;
-  if (v) t = nextInList(s, v.tileId);
-  else {
-    const c = cursorTile(s);
-    t = c;
-    while (t && s.played.includes(t.id) && !paused.has(t.id)) t = nextInList(s, t.id);
-    if (!c && !s.played.length) t = firstInList(s);
-  }
-  if (!t) { toast(listSlots(s).length ? 'Fin de la liste' : 'Liste vide'); return; }
-  playRow(t, true);
-}
-function listPrev() {
-  const s = curSet();
-  const v = listPlaying(s);
-  const ref = v ? tileById(v.tileId) : cursorTile(s);
-  if (!ref) { const f = firstInList(s); if (f) playRow(f, true); return; }
-  // pendant la lecture, après 3 s : on reprend le son au début
-  const t = v && voicePos(v) - v.start > 3 ? ref : (prevInList(s, ref.id) || ref);
-  playRow(t, true);
-}
-function listToggle() {
-  const s = curSet();
-  const v = listPlaying(s);
-  if (v && voices.get(v.tileId) === v) { pauseTile(tileById(v.tileId)); voicesChanged(); return; }
-  const c = cursorTile(s) || (!s.played.length ? firstInList(s) : null);
-  if (!c) { toast(listSlots(s).length ? 'Fin de la liste : « Réinitialiser » pour la reprendre' : 'Liste vide'); return; }
-  playRow(c);
-}
-function listStop() {
-  const s = curSet();
-  for (const [id, v] of [...voices]) if (listSetOf(id) === s) { v.queue = []; stopVoice(id, 0.05); }
-  for (const id of [...paused.keys()]) if (listSetOf(id) === s) { paused.delete(id); pausedQueues.delete(id); refreshTile(id); }
-  voicesChanged();
-}
-function listReset() {
-  const s = curSet();
-  s.played = [];
-  const v = listPlaying(s);
-  s.cursor = v ? v.tileId : (firstInList(s) || {}).id || null;
-  if (v) s.played.push(v.tileId);
-  save(); renderGrid();
-}
-function setPlayMode(s, mode) {
-  s.playMode = mode;
-  for (const v of voices.values()) {
-    if (listSetOf(v.tileId) !== s || v.launched) continue;
-    if (mode === 'continuous' && !v.queue.length) { const nx = nextInList(s, v.tileId); if (nx) { v.queue = [nx.id]; v.autoQ = true; } }
-    if (mode !== 'continuous' && v.autoQ) { v.queue = []; v.autoQ = false; }
-  }
-  save(); renderPills(); refreshListBar();
-}
-function setListXfade(s, x) {
-  s.xfade = clamp(+x || 0, 0, 10);
-  for (const v of voices.values()) if (listSetOf(v.tileId) === s) v.xfade = s.xfade;
-  save(); refreshListBar();
-}
-// Dernière case de la liste + 1 (la grille s'allonge d'une ligne si besoin)
-function appendSlot(s) {
-  const slots = listSlots(s);
-  const j = slots.length ? slots[slots.length - 1] + 1 : 0;
-  while (j >= cellCount(s) && s.rows < MAX_ROWS) s.rows++;
-  if (j < cellCount(s) && !s.tiles[j]) return j;
-  return freeSlot(s, 0);
-}
-// Réordonne la liste : les cartouches `slots` vont avant (ou après) la case `target`
-// (target null : en fin de liste). Les sons changent de case entre eux ; chacun garde son raccourci.
-function listInsert(slots, target, after, copy) {
-  const s = curSet();
-  const occ = listSlots(s);
-  let order = occ.map(i => s.tiles[i]);
-  const moving = slots.map(i => s.tiles[i]).filter(Boolean);
-  if (!moving.length) return;
-  const tgt = target != null ? s.tiles[target] : null;
-  if (tgt && !copy && moving.includes(tgt)) return;
-  const usedKeys = new Set(order.map(t => t.key));
-  const items = copy ? moving.map(t => {
-    const nt = JSON.parse(JSON.stringify(t));
-    nt.id = uid(); nt.name = tileName(t) + ' (copie)'; nt.key = '';
-    return nt;
-  }) : moving;
-  if (!copy) order = order.filter(t => !moving.includes(t));
-  let pos = tgt ? order.indexOf(tgt) + (after ? 1 : 0) : order.length;
-  order.splice(pos, 0, ...items);
-  const avail = occ.slice();
-  if (avail.length < order.length) {      // copies : cases libres après la fin de la liste
-    let j = occ.length ? occ[occ.length - 1] + 1 : 0;
-    while (avail.length < order.length) {
-      while (j >= cellCount(s) && s.rows < MAX_ROWS) s.rows++;
-      if (j >= cellCount(s)) break;
-      if (!s.tiles[j]) avail.push(j);
-      j++;
-    }
-    for (let i = 0; avail.length < order.length && i < cellCount(s); i++) if (!s.tiles[i] && !avail.includes(i)) avail.push(i);
-    avail.sort((a, b) => a - b);
-    if (avail.length < order.length) { toast('Set au maximum : copie impossible'); return; }
-  }
-  for (const i of occ) s.tiles[i] = null;
-  order.forEach((t, k) => { s.tiles[avail[k]] = t; });
-  if (copy) items.forEach(t => { const k = defaultKey(slotOfIn(s, t.id), s.cols); if (k && !usedKeys.has(k)) { t.key = k; usedKeys.add(k); } });
-  picked = new Set(items.map(t => t.id));
-  save(); renderGrid(); fillSetPanel(); renderSetList(); updateStatus();
-  if (copy) toast(`${items.length} cartouche(s) copiée(s)`);
-}
-async function addFilesList(files, before) {
-  const s = curSet();
-  const ids = await addFiles(files, appendSlot(s));
-  if (before != null && ids && ids.length && s === curSet()) listInsert(ids.map(id => slotOfIn(s, id)), before, false, false);
-}
-function setView(view) {
-  const s = curSet();
-  if (s.view === view) return;
-  s.view = view;
-  if (view === 'list' && !cursorTile(s)) { const sl = listSlots(s); s.cursor = sl.length ? s.tiles[sl[0]].id : null; }
-  if (!Array.isArray(s.played)) s.played = [];
-  // retour au cartouchier : plus d'enchaînement automatique, fondu de la file générale
-  if (view !== 'list') for (const v of voices.values()) { const f = findTile(v.tileId); if (f && f.set === s) { if (v.autoQ) { v.queue = []; v.autoQ = false; } v.xfade = null; } }
-  save(); renderTabs(); renderSetList(); fillSetPanel(); renderGrid(); renderPills();
-}
-
 // ---------- File d'attente ----------
 let standby = [];   // sons préparés dans la zone En cours, lancés au clic
 function launchStandby() {
@@ -1095,7 +639,7 @@ function advanceQueue(v, when, fadeIn) {
     const other = voices.get(t.id);
     if (other && other !== v) { other.queue = []; stopVoice(t.id, 0.02); }
     paused.delete(t.id);
-    startTile(t, { when, queue: q, fadeIn, fromQueue: true });
+    startTile(t, { when, queue: q, fadeIn });
     return;
   }
 }
@@ -1108,7 +652,7 @@ function tickQueues() {
     if (v.loop || v.launched || !v.queue.length) continue;
     const endAt = v.startTime + (v.end - v.offset);
     const next = tileById(v.queue[0]);
-    let xf = Math.max(0, v.xfade != null ? v.xfade : (+state.xfade || 0));
+    let xf = Math.max(0, +state.xfade || 0);
     if (xf > 0 && next) xf = Math.min(xf, (v.end - v.offset) / 2, Math.max(0.05, tileLen(next) / 2));
     const startAt = endAt - xf;
     if (startAt - now >= 0.15) continue;
@@ -1145,7 +689,7 @@ function stopPreview() {
   try { preview.src.stop(); } catch (e) { /* rien */ }
   preview = null;
 }
-function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); refreshListBar(); }
+function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); }
 
 // ---------- Formes d'onde ----------
 function peaksRange(buf, from, to, n) {
@@ -1216,31 +760,25 @@ function goSet(i) {
   state.current = (i + state.sets.length) % state.sets.length;
   save(); render();
 }
-const LIST_ICO = '<svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>';
+// En haut : uniquement le nom du set affiché (la liste complète est dans le panneau de gauche)
 function renderTabs() {
-  $('#tabs').innerHTML = state.sets.map((s, i) =>
-    `<button class="tab${i === state.current ? ' active' : ''}${setIsLive(s) ? ' live' : ''}" data-i="${i}" title="${isList(s) ? 'Liste de lecture' : 'Cartouchier'}">${isList(s) ? LIST_ICO : ''}${esc(s.name)}</button>`).join('');
-  const vb = $('#viewBtn');
-  if (vb) { vb.classList.toggle('on', isList()); vb.setAttribute('aria-pressed', isList() ? 'true' : 'false'); }
+  const s = curSet();
+  $('#setTitleName').textContent = s.name;
+  $('#setTitle').classList.toggle('live', setIsLive(s));
 }
 function renderSetList() {
   $('#setList').innerHTML = state.sets.map((s, i) => {
     const n = s.tiles.filter(Boolean).length;
     return `<li><button class="set-item${i === state.current ? ' active' : ''}${setIsLive(s) ? ' live' : ''}" data-i="${i}">` +
-      `<span class="set-dot"></span>${isList(s) ? LIST_ICO : ''}<span class="set-name">${esc(s.name)}</span><span class="spacer"></span>` +
+      `<span class="set-dot"></span><span class="set-name">${esc(s.name)}</span><span class="spacer"></span>` +
       `<span class="set-count">${n} son${n > 1 ? 's' : ''}</span></button></li>`;
   }).join('');
 }
 function renderGrid() {
   const s = curSet();
-  grid.classList.toggle('list', isList(s));
-  if (isList(s)) { renderList(); return; }
-  grid.style.removeProperty('grid-template-rows');
   grid.style.setProperty('--cols', s.cols);
   grid.style.setProperty('--rows', s.rows);
   const n = cellCount(s);
-  const keep = holdLayout;  // reconstruit juste après un dépôt : on part de la géométrie du glisser
-  holdLayout = false;
   grid.classList.toggle('dense', n > 36);
   grid.classList.toggle('xdense', n > 80);
   grid.innerHTML = '';
@@ -1256,119 +794,30 @@ function renderGrid() {
   for (let i = 0; i < tileEls.length; i++) renderTile(i);
   layoutBusy = false;
   layoutRows();
-  holdLayout = keep;
 }
-// Grille façon Farrago :
-// · au repos, seul le rectangle des sons (depuis le coin haut-gauche) est affiché ; les cases vides
-//   y sont invisibles ; les tuiles remplissent la largeur, hauteur fixe sauf s'il y a trop de lignes ;
-// · pendant un glisser-déposer, la grille s'étend d'une ligne et d'une colonne au-delà de la case
-//   survolée (en pousser le bord l'agrandit pas à pas, revenir la rétrécit) ; tout s'anime en douceur.
-let layoutBusy = false, holdLayout = false;
+// Lignes vides masquées (sauf pendant un glisser-déposer) ; la hauteur des lignes s'adapte
+let layoutBusy = false;
 const showAllRows = () => document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
-let gridHover = null;   // { r, c } case survolée pendant un glisser
-let gridGeo = null;     // géométrie affichée
-let growAt = 0, growT = 0, growPt = null, dragPt = null;
-const GROW_MS = 280;
-function gridMetrics(nR, nC) {
-  const gap = parseFloat(getComputedStyle(grid).getPropertyValue('--gap')) || 10;
-  const W = grid.clientWidth - 2 * gap, H = grid.clientHeight - 2 * gap;
-  const colW = Math.max(24, (W - gap * (nC - 1)) / nC);
-  const base = clamp((H - 2 * gap) / 3, 96, 240);               // hauteur « naturelle » d'une tuile
-  const rowH = Math.max(28, Math.min(base, (H - gap * (nR - 1)) / nR));
-  return { gap, colW, rowH };
-}
-function cellRect(g, r, c) { return { left: g.gap + c * (g.colW + g.gap), top: g.gap + r * (g.rowH + g.gap), width: g.colW, height: g.rowH }; }
-// case de la grille sous le pointeur (d'après la géométrie affichée)
-function cellAt(x, y) {
-  if (!gridGeo || isList()) return null;
-  const b = grid.getBoundingClientRect();
-  if (x < b.left || x > b.right || y < b.top || y > b.bottom) return null;
-  const s = curSet(), g = gridGeo;
-  const c = clamp(Math.floor((x - b.left - g.gap / 2) / (g.colW + g.gap)), 0, s.cols - 1);
-  const r = clamp(Math.floor((y - b.top - g.gap / 2) / (g.rowH + g.gap)), 0, s.rows - 1);
-  return { r, c };
-}
 function layoutRows() {
-  if (isList()) { redrawTileWaves(); return; }
-  if (layoutBusy || holdLayout || !tileEls.length) return;
-  const s = curSet(), cols = s.cols, rows = s.rows, live = showAllRows();
-  let mr = -1, mc = -1;
-  for (let i = 0; i < tileEls.length; i++) {
-    if (!tileAt(i) && !(dragView && dragView.dest.has(i))) continue;
-    mr = Math.max(mr, Math.floor(i / cols)); mc = Math.max(mc, i % cols);
+  if (layoutBusy || !tileEls.length) return;
+  const s = curSet(), cols = s.cols, rows = s.rows;
+  let vis = [];
+  for (let r = 0; r < rows; r++) {
+    if (showAllRows()) { vis.push(r); continue; }
+    for (let c = 0; c < cols; c++) if (tileAt(r * cols + c)) { vis.push(r); break; }
   }
-  let nR, nC;
-  if (live) {
-    if (gridHover) { mr = Math.max(mr, gridHover.r); mc = Math.max(mc, gridHover.c); }
-    nR = Math.min(rows, Math.max(mr, 0) + 2);
-    nC = Math.min(cols, Math.max(mc, 0) + 2);
-  } else if (mr < 0) { nR = Math.min(rows, 2); nC = Math.min(cols, 4); }   // set vide : quelques cases
-  else { nR = mr + 1; nC = mc + 1; }
-  // pendant un glisser, la grille grandit pas à pas, et seulement si le pointeur bouge
-  // (sinon, les cases rétrécissant sous un pointeur immobile, elle s'emballerait)
-  const prev = gridGeo;
-  const sameCtx = prev && prev.setId === s.id && prev.els === tileEls;
-  if (live && prev && prev.live && prev.setId === s.id && (nR > prev.nR || nC > prev.nC)) {
-    const moved = !growPt || !dragPt || Math.hypot(dragPt.x - growPt.x, dragPt.y - growPt.y) > 12;
-    const wait = GROW_MS - (performance.now() - growAt);
-    if (!moved || wait > 0) {
-      nR = Math.min(nR, prev.nR); nC = Math.min(nC, prev.nC);
-      if (moved && !growT) growT = setTimeout(() => { growT = 0; layoutRows(); }, wait);
-    } else {
-      nR = Math.min(nR, prev.nR + 1); nC = Math.min(nC, prev.nC + 1);
-      growPt = dragPt;
-    }
-  } else if (live && (!prev || !prev.live)) growPt = dragPt;
-  if (!prev || prev.nR !== nR || prev.nC !== nC) growAt = performance.now();
-  const g = gridMetrics(nR, nC);
-  const geo = Object.assign({ nR, nC, live, setId: s.id, els: tileEls }, g);
-  // nouvelles cases (grille reconstruite) : elles partent de leur ancienne place pour s'animer
-  const fresh = tileEls.filter(el => !el._placed);
-  if (fresh.length) {
-    const from = prev && prev.setId === s.id ? prev : null;
-    grid.classList.add('no-anim');
-    for (const el of fresh) {
-      const i = +el.dataset.i, r = Math.floor(i / cols), c = i % cols;
-      const q = cellRect(from || g, r, c);
-      Object.assign(el.style, { left: q.left + 'px', top: q.top + 'px', width: q.width + 'px', height: q.height + 'px' });
-      el._placed = true;
-    }
-    void grid.offsetWidth;
-    if (from) grid.classList.remove('no-anim');
-  } else if (sameCtx) grid.classList.remove('no-anim');
-  // pendant un glisser : une ligne / colonne de plus est posée au-delà du bord (à moitié visible)
-  const xR = live && nR < rows ? nR + 1 : nR, xC = live && nC < cols ? nC + 1 : nC;
-  tileEls.forEach((el, i) => {
-    const r = Math.floor(i / cols), c = i % cols;
-    const hide = r >= xR || c >= xC;
-    el.classList.toggle('row-hidden', hide);
-    if (hide) return;
-    const q = cellRect(g, r, c);
-    const st = el.style;
-    if (st.left !== q.left + 'px') st.left = q.left + 'px';
-    if (st.top !== q.top + 'px') st.top = q.top + 'px';
-    if (st.width !== q.width + 'px') st.width = q.width + 'px';
-    if (st.height !== q.height + 'px') st.height = q.height + 'px';
-  });
-  if (fresh.length && !(prev && prev.setId === s.id)) requestAnimationFrame(() => grid.classList.remove('no-anim'));
-  grid.style.setProperty('--cols', nC);
-  grid.classList.toggle('dense', nC * nR > 36);
-  grid.classList.toggle('xdense', nC * nR > 80);
-  gridGeo = geo;
-  ghostFit();
+  if (!vis.length) vis = [...Array(rows).keys()];          // set vide : toute la grille
+  const set = new Set(vis);
+  tileEls.forEach((el, i) => el.classList.toggle('row-hidden', !set.has(Math.floor(i / cols))));
+  const cs = getComputedStyle(grid);
+  const gap = parseFloat(cs.rowGap) || 10;
+  const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const colW = (W - gap * (cols - 1)) / cols;
+  const fit = (H - gap * (vis.length - 1)) / vis.length;
+  const rowH = Math.max(28, Math.min(fit, colW * 1.3));    // les tuiles grandissent sans s'étirer à l'excès
+  grid.style.gridTemplateRows = `repeat(${vis.length}, ${Math.floor(rowH)}px)`;
   redrawTileWaves();
-  clearTimeout(layoutRows._wf); layoutRows._wf = setTimeout(redrawTileWaves, 260);
-}
-// le fantôme prend la taille des cases affichées (il rétrécit quand la grille s'agrandit)
-function ghostFit() {
-  if (!ghost || !press || !gridGeo || isList()) return;
-  const g = gridGeo;
-  for (const c of ghost.children) {
-    if (c._dr == null) continue;
-    Object.assign(c.style, { left: c._dc * (g.colW + g.gap) + 'px', top: c._dr * (g.rowH + g.gap) + 'px', width: g.colW + 'px', height: g.rowH + 'px' });
-  }
-  if (press.fx != null) { press.dx = press.fx * g.colW; press.dy = press.fy * g.rowH; }
-  if (press.lastX != null) ghost.style.transform = `translate(${press.lastX - press.dx}px, ${press.lastY - press.dy}px)`;
 }
 function refreshTile(id) { const i = slotOf(id); if (i >= 0) renderTile(i); }
 function tileFlags(t) {
@@ -1379,13 +828,11 @@ function tileFlags(t) {
   if (t.loop) f.push(['⟳', 'Boucle']);
   if (t.solo) f.push(['S', 'Solo']);
   if (t.stopMode === 'fade') f.push(['◢', `Arrêt en fondu (${t.fadeOut} s)`]);
-  const fl = fxList(t);
-  if (fl.length) f.push(['ƒ', 'Effets : ' + fl.join(', ')]);
+  if (t.comp && t.comp.on) f.push(['C', 'Compression']);
   if (t.notes && t.notes.trim()) f.push(['≡', 'Notes']);
   return f;
 }
 function renderTile(i) {
-  if (isList()) { renderRow(i); return; }
   const el = tileEls[i];
   if (!el) return;
   const t = dragView && dragView.dest.has(i) ? null : tileAt(i);
@@ -1419,128 +866,6 @@ function renderTile(i) {
   drawTileWave(el, t);
   updateProgress(i, t);
 }
-// ---------- Vue liste (lecteur façon playlist) ----------
-let relistT = 0;
-function relist() { if (!relistT) relistT = requestAnimationFrame(() => { relistT = 0; if (isList()) renderGrid(); }); }
-const ICO = {
-  prev: '<svg viewBox="0 0 24 24"><path class="fill" d="M19 5v14L9 12z"/><path d="M6 5v14"/></svg>',
-  play: '<svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>',
-  pause: '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg>',
-  next: '<svg viewBox="0 0 24 24"><path class="fill" d="M5 5v14l10-7z"/><path d="M18 5v14"/></svg>',
-  stop: '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
-};
-function renderList() {
-  const s = curSet();
-  grid.style.removeProperty('grid-template-rows');
-  grid.innerHTML = `<div class="list-bar">
-      <div class="transport">
-        <button type="button" class="ibtn" data-act="prev" title="Précédent (au-delà de 3 s : reprend le son au début)" aria-label="Précédent">${ICO.prev}</button>
-        <button type="button" class="ibtn big" data-act="toggle" title="Lecture / pause" aria-label="Lecture ou pause">${ICO.play}</button>
-        <button type="button" class="ibtn" data-act="next" title="Suivant (Espace)" aria-label="Suivant">${ICO.next}</button>
-        <button type="button" class="ibtn" data-act="stop" title="Arrêter la liste" aria-label="Arrêter">${ICO.stop}</button>
-      </div>
-      <span class="list-now"></span>
-      <span class="spacer"></span>
-      <span class="list-sum"></span>
-    </div>
-    <div class="list-rows"></div>
-    <div class="list-foot">
-      <label>Lecture
-        <span class="seg" data-act="mode" role="group" aria-label="Mode de lecture">
-          <button type="button" data-v="queued" title="À la demande : chaque son s'arrête à sa fin ; Suivant (Espace) lance le prochain">À la demande</button>
-          <button type="button" data-v="continuous" title="Continu : les sons s'enchaînent tout seuls jusqu'à la fin de la liste">Continu</button>
-        </span>
-      </label>
-      <label class="xf" title="Durée du fondu enchaîné entre deux sons de la liste (et quand on passe au suivant pendant la lecture)">Fondu enchaîné
-        <input type="range" data-act="xfade" min="0" max="10" step="0.1"><output></output></label>
-      <span class="spacer"></span>
-      <button type="button" class="btn small" data-act="reset" title="Marquer tous les sons comme non joués et revenir au premier">Réinitialiser la liste</button>
-    </div>`;
-  const box = grid.querySelector('.list-rows');
-  tileEls = [];
-  const slots = listSlots(s);
-  slots.forEach((i, k) => {
-    const el = document.createElement('div');
-    el.className = 'tile row';
-    el.dataset.i = i;
-    el._n = k + 1;
-    box.appendChild(el);
-    tileEls[i] = el;
-  });
-  const add = document.createElement('div');
-  add.className = 'tile empty add';
-  add.title = 'Cliquez pour ajouter des sons en fin de liste, ou glissez-y des fichiers';
-  add.innerHTML = '<span>＋ Ajouter des sons</span>';
-  box.appendChild(add);
-  for (const i of slots) renderRow(i);
-  refreshListBar();
-}
-function renderRow(i) {
-  const s = curSet();
-  const el = tileEls[i], t = s.tiles[i];
-  if (!el || !t) { if (el || t) relist(); return; }
-  const st = voices.has(t.id) ? 'playing' : activeVoice(t.id) ? 'fading' : paused.has(t.id) ? 'paused' : '';
-  const status = !t.fileId || failed.has(t.fileId) ? 'missing' : !buffers.has(t.fileId) ? 'loading' : '';
-  el.className = 'tile row' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '') +
-    (picked.has(t.id) ? ' picked' : '') + (s.cursor === t.id ? ' cue' : '') + ((s.played || []).includes(t.id) ? ' played' : '');
-  el.style.setProperty('--c', t.color);
-  el.style.setProperty('--cc', complementary(t.color));
-  const note = el.querySelector('.r-note');
-  if (note && note === document.activeElement) {    // note en cours de frappe : on ne reconstruit pas la ligne
-    el.querySelector('.r-name').textContent = tileName(t);
-    updateProgress(i, t);
-    return;
-  }
-  el.innerHTML = `<span class="r-dot" title="Pastille pleine : pas encore joué · vide : déjà joué. Cliquer pour basculer (remettre « non joué »)"></span>` +
-    `<div class="r-card"><div class="prog"></div><canvas class="wf"></canvas>` +
-    `<span class="r-name">${esc(tileName(t))}</span>` +
-    (status === 'missing' ? '<span class="r-warn">Fichier manquant</span>' : status === 'loading' ? '<span class="r-warn">Chargement…</span>' : '') +
-    `<span class="t-el"></span><span class="t-rem"></span>` +
-    `<button type="button" class="gear" tabindex="-1" title="Régler">✎</button></div>` +
-    `<textarea class="r-note" rows="2" spellcheck="false" placeholder="Cliquez pour ajouter une note…">${esc(t.notes || '')}</textarea>`;
-  el._prog = el.querySelector('.prog');
-  el._el = el.querySelector('.t-el');
-  el._rem = el.querySelector('.t-rem');
-  el._wf = el.querySelector('.wf');
-  drawTileWave(el, t);
-  updateProgress(i, t);
-}
-function refreshCursor(scroll) {
-  if (!isList()) return;
-  const s = curSet();
-  let cueEl = null;
-  tileEls.forEach((el, i) => {
-    const t = s.tiles[i];
-    el.classList.toggle('cue', !!(t && t.id === s.cursor));
-    el.classList.toggle('played', !!(t && (s.played || []).includes(t.id)));
-    if (t && t.id === s.cursor) cueEl = el;
-  });
-  if (scroll && cueEl) cueEl.scrollIntoView({ block: 'nearest' });
-  refreshListBar();
-}
-function refreshListBar() {
-  if (!isList()) return;
-  const s = curSet();
-  const bar = grid.querySelector('.list-bar'), foot = grid.querySelector('.list-foot');
-  if (!bar || !foot) return;
-  const v = listPlaying(s);
-  const playing = !!(v && voices.get(v.tileId) === v);
-  const tg = bar.querySelector('[data-act="toggle"]');
-  tg.innerHTML = playing ? ICO.pause : ICO.play;
-  tg.classList.toggle('on', playing);
-  const c = cursorTile(s);
-  const cur = playing ? tileById(v.tileId) : c;
-  const lbl = playing ? 'En cours' : c && paused.has(c.id) ? 'En pause' : 'Prochain';
-  bar.querySelector('.list-now').innerHTML = cur ? `${lbl} : <b style="--c:${esc(cur.color)}">${esc(tileName(cur))}</b>` : '<i>Fin de la liste</i>';
-  const slots = listSlots(s);
-  const tot = slots.reduce((a, i) => a + tileLen(s.tiles[i]), 0);
-  const left = slots.filter(i => !(s.played || []).includes(s.tiles[i].id)).length;
-  bar.querySelector('.list-sum').textContent = `${slots.length} son${slots.length > 1 ? 's' : ''} · ${fmt(tot)}` + (left < slots.length ? ` · ${left} restant${left > 1 ? 's' : ''}` : '');
-  foot.querySelectorAll('[data-act="mode"] button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.playMode || 'queued')));
-  const xr = foot.querySelector('[data-act="xfade"]');
-  if (document.activeElement !== xr) xr.value = s.xfade || 0;
-  foot.querySelector('.xf output').textContent = (+s.xfade || 0).toFixed(1) + ' s';
-}
 function updateProgress(i, t) {
   const el = tileEls[i];
   if (!el || !el._prog) return;
@@ -1567,8 +892,7 @@ function updateProgress(i, t) {
 let pillEls = new Map();
 function renderPills() {
   const box = $('#pills');
-  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime)
-    .filter(v => { const ls = listSetOf(v.tileId); return !ls || (!fading.has(v) && listPlaying(ls) === v); });
+  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime);
   box.innerHTML = '';
   pillEls = new Map();
   for (const v of list) {
@@ -1594,7 +918,7 @@ function renderPills() {
       stopVoice(v.tileId, fade ? fd : 0, true);   // ◢ : fondu · ailleurs : coupure nette
     });
     chain.appendChild(b);
-    if (!isFading && !v.autoQ) {
+    if (!isFading) {
       v.queue.forEach((qid, qi) => {
         const qt = tileById(qid);
         if (!qt) return;
@@ -1718,51 +1042,6 @@ function bindGrip() {
   grip.addEventListener('pointercancel', up);
   grip.addEventListener('dblclick', () => { state.ui.onairH = state.ui.onairH > 100 ? 76 : 150; applyOnairH(); save(); redrawTileWaves(); });
 }
-// Largeur des panneaux latéraux (poignées entre panneau et grille)
-const PANEL_W = { left: { def: 230, min: 180, max: 480 }, right: { def: 380, min: 320, max: 760 } };
-function panelW(side) {
-  const p = PANEL_W[side];
-  const max = Math.min(p.max, Math.max(p.min, window.innerWidth - 320));
-  return clamp(Math.round(state.ui[side + 'W'] || p.def), p.min, max);
-}
-function applyPanelW() {
-  document.documentElement.style.setProperty('--left-w', panelW('left') + 'px');
-  document.documentElement.style.setProperty('--right-w', panelW('right') + 'px');
-}
-function redrawSide() {
-  drawEq.dirty = true;
-  requestAnimationFrame(() => { drawEq(); drawCompCurve(); drawLsWave(); drawWave(); fillEdSub(); });
-}
-function bindSideGrips() {
-  applyPanelW();
-  for (const side of ['left', 'right']) {
-    const grip = $('#' + side + 'Grip');
-    let drag = null;
-    grip.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      grip.setPointerCapture(e.pointerId);
-      drag = { x: e.clientX, w: panelW(side) };
-      grip.classList.add('drag');
-      document.body.classList.add('resizing-x');
-    });
-    grip.addEventListener('pointermove', e => {
-      if (!drag) return;
-      const dx = e.clientX - drag.x;
-      state.ui[side + 'W'] = drag.w + (side === 'left' ? dx : -dx);
-      state.ui[side + 'W'] = panelW(side);
-      applyPanelW(); redrawSide();
-    });
-    const up = () => {
-      if (!drag) return;
-      drag = null; grip.classList.remove('drag'); document.body.classList.remove('resizing-x');
-      save(); redrawTileWaves(); redrawSide();
-    };
-    grip.addEventListener('pointerup', up);
-    grip.addEventListener('pointercancel', up);
-    grip.addEventListener('dblclick', () => { state.ui[side + 'W'] = PANEL_W[side].def; applyPanelW(); save(); redrawTileWaves(); redrawSide(); });
-  }
-  window.addEventListener('resize', applyPanelW);
-}
 function togglePanel(side, open) {
   state.ui[side] = open === undefined ? !state.ui[side] : open;
   if (side === 'right' && !state.ui.right) stopPreview();
@@ -1802,13 +1081,11 @@ async function addFiles(fileList, start, set) {
   if (ids.length) {
     save(); gcFiles(); renderTabs(); renderSetList(); requestPersist();
     if (s === curSet()) {
-      if (isList(s)) renderGrid();
       setPicked([ids[0]]);                              // la case visée est sélectionnée (halo)
       pickAnchor = slotOf(ids[0]);
       if (state.ui.right) openEditor(ids[0]);           // et la première s'affiche dans les réglages
     }
   }
-  return ids;
 }
 async function assignFile(s, slot, file) {
   const data = await file.arrayBuffer();
@@ -1975,7 +1252,6 @@ function startDrag() {
   if (press.holdStarted) releaseHold(press.tile);
   const r = press.el.getBoundingClientRect();
   press.dx = press.x - r.left; press.dy = press.y - r.top;
-  press.fx = press.dx / r.width; press.fy = press.dy / r.height;
   // glisser une cartouche sélectionnée emporte toute la sélection
   press.group = picked.has(press.tile.id) && picked.size > 1 ? pickedSlots() : null;
   const slots = press.group || [press.slot];
@@ -1989,7 +1265,6 @@ function startDrag() {
     const c = el.cloneNode(true);
     c.classList.remove('selected', 'over', 'playing', 'fading', 'paused', 'picked');
     Object.assign(c.style, { position: 'absolute', left: (rr.left - r.left) + 'px', top: (rr.top - r.top) + 'px', width: rr.width + 'px', height: rr.height + 'px', margin: 0 });
-    if (!isList()) { const cols = curSet().cols; c._dr = Math.floor(i / cols) - Math.floor(press.slot / cols); c._dc = (i % cols) - (press.slot % cols); }
     const cv = el.querySelector('canvas.wf'), cv2 = c.querySelector('canvas.wf');
     if (cv && cv2) { cv2.width = cv.width; cv2.height = cv.height; try { cv2.getContext('2d').drawImage(cv, 0, 0); } catch (e) { /* rien */ } }
     ghost.appendChild(c);
@@ -1999,8 +1274,7 @@ function startDrag() {
   press.slots = slots;
   document.body.classList.add('dragging');
   // les cases d'origine redeviennent des cases vides avec leur touche
-  if (isList()) slots.forEach(i => tileEls[i] && tileEls[i].classList.add('drag-src'));
-  else setPreview(previewOf(curSet(), []) && sourcesEmptied(slots));
+  setPreview(previewOf(curSet(), []) && sourcesEmptied(slots));
 }
 function sourcesEmptied(slots) {
   const s = curSet();
@@ -2009,36 +1283,22 @@ function sourcesEmptied(slots) {
   return pv;
 }
 function dropTargetAt(x, y) {
-  const cell = showAllRows() ? cellAt(x, y) : null;
-  if (cell) { const t = tileEls[cell.r * curSet().cols + cell.c]; if (t) return t; }
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
-  return el.closest('.tile, .set-item, .tab, .pill, #onair');
+  return el.closest('.tile, .set-item, .pill, #onair');
 }
-const isSetTarget = tg => !!tg && (tg.classList.contains('set-item') || tg.classList.contains('tab'));
+const isSetTarget = tg => !!tg && tg.classList.contains('set-item');
 // Vers un set : copie par défaut, ⌘ pour déplacer. Dans la grille : déplacement, ⌥ pour copier.
 const dragCopies = (tg, e) => (isSetTarget(tg) ? !e.metaKey : e.altKey);
 const OVER_CLS = ['over', 'over-swap', 'over-copy'];
-// Liste : trait d'insertion avant / après la ligne survolée
-const insAfter = (el, e) => !el.classList.contains('add') && e.clientY > el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
-function clearIns() { grid.querySelectorAll('.ins-before, .ins-after').forEach(x => x.classList.remove('ins-before', 'ins-after')); }
 function moveDrag(e) {
   if (!ghost) return;
-  press.lastX = e.clientX; press.lastY = e.clientY; dragPt = { x: e.clientX, y: e.clientY };
   ghost.style.transform = `translate(${e.clientX - press.dx}px, ${e.clientY - press.dy}px)`;
   const tg = dropTargetAt(e.clientX, e.clientY);
-  if (!isList()) {
-    const h = tg && tg.classList.contains('tile') ? { r: Math.floor(+tg.dataset.i / curSet().cols), c: +tg.dataset.i % curSet().cols } : null;
-    const edge = h && gridGeo && (h.r >= gridGeo.nR - 1 || h.c >= gridGeo.nC - 1);
-    if (edge || !h !== !gridHover || (h && (h.r !== gridHover.r || h.c !== gridHover.c))) { gridHover = h; layoutRows(); }
-  }
   const copy = dragCopies(tg, e);
   ghost.classList.toggle('copy', copy);
   // aperçu en direct : les tuiles visées prennent provisoirement la place de celles qu'on déplace
-  if (isList()) {
-    clearIns();
-    if (tg && tg.classList.contains('tile')) tg.classList.add(insAfter(tg, e) ? 'ins-after' : 'ins-before');
-  } else if (tg && tg.classList.contains('tile')) {
+  if (tg && tg.classList.contains('tile')) {
     const s = curSet();
     if (copy) setPreview(previewOf(s, []));
     else {
@@ -2061,35 +1321,23 @@ function moveDrag(e) {
   }
 }
 function endDrag() {
-  clearIns();
-  grid.querySelectorAll('.drag-src').forEach(x => x.classList.remove('drag-src'));
   if (ghost) ghost.remove();
   ghost = null;
   if (dropEl) dropEl.classList.remove(...OVER_CLS);
   dropEl = null;
   document.body.classList.remove('dragging');
-  gridHover = null;
   if (dragView) setPreview(null);
   else layoutRows();
   press = null;
   suppressClickUntil = performance.now() + 400;  // évite le clic fantôme (sélecteur de fichiers)
 }
 function dropDrag(e) {
-  holdLayout = true;
-  try { dropDragIn(e); } finally { holdLayout = false; layoutRows(); }
-}
-function dropDragIn(e) {
   const p = press;
   const tg = dropTargetAt(e.clientX, e.clientY);
   const copy = dragCopies(tg, e);
-  const after = tg && tg.classList.contains('tile') && insAfter(tg, e);
   endDrag();
   if (!tg) return;
   const from = curSet();
-  if (isList() && tg.classList.contains('tile')) {
-    listInsert(p.group || [p.slot], tg.classList.contains('add') ? null : +tg.dataset.i, after, copy);
-    return;
-  }
   if (p.group) { dropGroup(p, tg, copy); return; }
   // Vers la zone « En cours » : mise en file d'attente
   if (tg.classList.contains('pill')) { enqueue(p.tile, tg.classList.contains('standby') ? 'standby' : tg._voice); return; }
@@ -2104,7 +1352,7 @@ function dropDragIn(e) {
   // Vers un set (liste de gauche ou onglet)
   const dest = state.sets[+tg.dataset.i];
   if (!dest || (dest === from && !copy)) return;
-  const slot = isList(dest) ? appendSlot(dest) : freeSlot(dest, 0);
+  const slot = freeSlot(dest, 0);
   if (slot == null) { toast(`Le set « ${dest.name} » est au maximum`); return; }
   copyTile(from, p.slot, dest, slot, !copy);
 }
@@ -2250,10 +1498,7 @@ async function applyEdit(op) {
   let nb;
   try { nb = editBuffer(buf, op, sel.a, sel.b); }
   catch (e) { toast('Sélection trop longue ou trop courte pour cette opération'); return; }
-  stopPreview();
-  const a = sel.a, b = sel.b;
-  const map = op === 'cut' ? (x => (x <= a ? x : x >= b ? x - (b - a) : a))
-    : op === 'keep' ? (x => x - a) : null;
+  stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
   const fileId = await putFile({ name: stripExt(t.fileName) + ' (édité).wav', type: 'audio/wav', data: encodeWav(nb) });
   buffers.set(fileId, nb);
   t.history = [...(t.history || []), t.fileId].slice(-20);
@@ -2271,7 +1516,6 @@ async function applyEdit(op) {
   if (t.trimEnd >= t.duration - 0.005) t.trimEnd = 0;
   if (t.trimStart >= tileEnd(t) - 0.05) t.trimStart = 0;
   view = null;
-  liveSync(t, map || (x => x));
   save(); gcFiles();
   refreshTile(t.id); fillEditor();
 }
@@ -2281,13 +1525,12 @@ async function undoEdit(toOriginal) {
   const target = toOriginal ? t.history[0] : t.history[t.history.length - 1];
   try {
     const buf = await loadBuffer(target);
-    stopPreview();
+    stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
     t.history = toOriginal ? [] : t.history.slice(0, -1);
     t.fileId = target;
     t.duration = buf.duration;
     t.trimStart = 0; t.trimEnd = 0;
     sel = null; view = null;
-    liveSync(t);
     save(); gcFiles(); refreshTile(t.id); fillEditor();
   } catch (e) { toast('Version précédente introuvable'); }
 }
@@ -2318,7 +1561,6 @@ function setEdTab(tab) {
   document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
   if (tab === 'edit') requestAnimationFrame(drawWave);
   if (tab === 'play') requestAnimationFrame(drawLsWave);
-  if (tab === 'fx') requestAnimationFrame(() => { drawEq(); drawCompCurve(); });
   save();
 }
 function fillEdSub() {
@@ -2358,7 +1600,6 @@ function fillEditor() {
   keyMsg();
   renderSwatches();
   fillComp();
-  fillFx();
   fillNorm();
   setTool(tool);
   setEdTab(state.ui.edTab || 'play');
@@ -2369,7 +1610,6 @@ function segSet(id, val) {
   document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
 }
 function edChanged() { save(); if (edId) refreshTile(edId); }
-function liveChanged() { edChanged(); liveSync(edTile()); }
 function renderSwatches() {
   const t = edTile();
   const cur = t ? t.color.toLowerCase() : '';
@@ -2438,9 +1678,9 @@ function lsPlay(from) {
   const t = edTile();
   if (!t || !buffers.has(t.fileId)) return;
   wake();
-  const lo = t.trimStart || 0, start = tileStart(t), end = tileEnd(t);
+  const start = t.trimStart || 0, end = tileEnd(t);
   let pos = from != null ? from : (lsCursor != null ? lsCursor : start);
-  if (pos < lo || pos >= end - 0.02) pos = start;
+  if (pos < start || pos >= end - 0.02) pos = start;
   if (lsTarget() === 'air') {
     const v = voices.get(t.id);
     const q = v ? v.queue : undefined;
@@ -2490,17 +1730,8 @@ function drawLsWave() {
   g.fillStyle = 'rgba(0,0,0,.6)';
   if (xs > 0) g.fillRect(0, 0, xs, H);
   if (xe < W) g.fillRect(xe, 0, W - xe, H);
-  // silence de début ignoré (option globale) : zone hachurée
-  const ts = tileStart(t), xk = X(ts);
-  if (xk > xs + 1) {
-    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(xs, 0, xk - xs, H);
-    g.fillStyle = 'rgba(245,180,0,.35)';
-    for (let x = xs - H; x < xk; x += 8 * dpr) { g.save(); g.beginPath(); g.rect(xs, 0, xk - xs, H); g.clip(); g.beginPath(); g.moveTo(x, H); g.lineTo(x + H, 0); g.lineTo(x + H + 2 * dpr, 0); g.lineTo(x + 2 * dpr, H); g.fill(); g.restore(); }
-  }
-  const silEl = $('#silInfo');
-  if (silEl) { silEl.hidden = !(ts > (t.trimStart || 0) + 0.001); silEl.textContent = `Silence de début ignoré : ${fmtPrecise(ts - (t.trimStart || 0))} (Préférences)`; }
   // curseur (blanc, pointillé) et tête de lecture (vert antenne, jaune pré-écoute)
-  const cur = lsCursor != null ? lsCursor : ts;
+  const cur = lsCursor != null ? lsCursor : (t.trimStart || 0);
   g.fillStyle = '#fff';
   for (let y = 0; y < H; y += 6 * dpr) g.fillRect(X(cur) - dpr / 2, y, dpr, 3 * dpr);
   g.beginPath(); g.moveTo(X(cur) - 5 * dpr, 0); g.lineTo(X(cur) + 5 * dpr, 0); g.lineTo(X(cur), 6 * dpr); g.fill();
@@ -2510,540 +1741,6 @@ function drawLsWave() {
   }
   $('#lsCur').textContent = 'Curseur ' + fmtPrecise(cur);
   $('#lsRem').textContent = pos != null ? 'Reste ' + fmtPrecise(Math.max(0, (v.end || tileEnd(t)) - pos)) : 'Durée ' + fmtPrecise(tileLen(t));
-}
-// ---------- Effets : interface ----------
-let fxClip = null;     // effets copiés (Copier / Coller)
-let ebSel = 3;         // bande d'EQ sélectionnée
-let respCtx = null;    // contexte de calcul des courbes de réponse
-const respCache = new Map();
-const FMIN = 20, FMAX = 20000, GMAX = 18;
-const f2u = f => Math.log(f / FMIN) / Math.log(FMAX / FMIN);
-const u2f = u => FMIN * Math.pow(FMAX / FMIN, u);
-const q2s = q => Math.round((Math.log(q / 0.1) / Math.log(180)) * 1000);    // Q 0,1 … 18 (échelle log)
-const s2q = v => Math.round(0.1 * Math.pow(180, v / 1000) * 100) / 100;
-const roundF = f => (f < 100 ? Math.round(f) : f < 1000 ? Math.round(f / 5) * 5 : f < 10000 ? Math.round(f / 50) * 50 : Math.round(f / 100) * 100);
-const fmtHz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + ' kHz' : Math.round(f) + ' Hz');
-const hasGain = b => b.type === 'peaking' || b.type === 'lowshelf' || b.type === 'highshelf';
-const hasQ = b => b.type === 'peaking' || b.type === 'notch';
-const isCut = b => b.type === 'highpass' || b.type === 'lowpass';
-const EQ_SHORT = { highpass: '⟋', lowshelf: '⌐', peaking: '∩', notch: '∪', highshelf: '¬', lowpass: '⟍' };
-const cssv = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
-const cloneJ = o => JSON.parse(JSON.stringify(o));
-function fxList(t) {
-  const fx = fxOf(t), l = [];
-  if (fx.eq.on) l.push('EQ');
-  if (t.comp && t.comp.on) l.push('Compresseur');
-  if (fx.lim.on) l.push('Limiteur');
-  return l;
-}
-function liveChain(t) { return voices.get(t.id) || (preview && preview.tileId === t.id ? preview : null); }
-function fxChanged(structural) {
-  const t = edTile();
-  if (!t) return;
-  for (const n of chainsOf(t.id)) { if (structural) wireChain(n, t); else setFxParams(n, t); }
-  drawEq.dirty = true;
-  renderFxChain(); fillEqBand(); renderEqBands();
-  $('#fxTab').classList.toggle('fxon', fxList(t).length > 0);
-  edChanged(); renderPills();
-}
-function setAB(id) {
-  const old = abBypass;
-  abBypass = id;
-  for (const x of new Set([old, id])) {
-    const t = x && tileById(x);
-    if (t) for (const n of chainsOf(t.id)) wireChain(n, t);
-  }
-  $('#fxAB').classList.toggle('on', !!abBypass && abBypass === edId);
-  $('#fxAB').textContent = abBypass && abBypass === edId ? 'A/B : sans effets' : 'A/B';
-}
-function renderFxChain() {
-  const t = edTile();
-  if (!t) return;
-  const fx = fxOf(t), mod = state.ui.fxMod || 'eq';
-  const info = {
-    eq: { name: 'Égaliseur', on: fx.eq.on, sub: (() => { const k = fx.eq.bands.filter(b => b.on && (isCut(b) || b.type === 'notch' || b.gain)).length; return k ? k + (k > 1 ? ' bandes' : ' bande') : 'plat'; })() },
-    comp: { name: 'Compresseur', on: !!t.comp.on, sub: t.comp.ratio + ':1' },
-    lim: { name: 'Limiteur', on: fx.lim.on, sub: fmtDb(fx.lim.ceiling) },
-  };
-  const card = m => `<button type="button" class="fx-card${info[m].on ? ' on' : ''}${m === mod ? ' sel' : ''}" data-mod="${m}" role="tab" aria-selected="${m === mod}">` +
-    `<span class="pw" data-pw="${m}" title="Activer / couper ce module" aria-label="Activer ou couper">⏻</span>` +
-    `<span class="nm">${info[m].name}</span><span class="st" data-st="${m}">${esc(info[m].sub)}</span></button>`;
-  $('#fxChain').innerHTML = card(fx.order[0]) +
-    `<button type="button" class="fx-swap" id="fxSwap" title="Inverser l'ordre de l'égaliseur et du compresseur">⇄</button>` +
-    card(fx.order[1]) + '<span class="fx-arrow">›</span>' + card('lim');
-  document.querySelectorAll('[data-pane=fx] .fx-mod').forEach(sec => { sec.hidden = sec.dataset.mod !== mod; });
-}
-function fillFxPresets() {
-  const sel = $('#fxPreset');
-  const user = state.fxPresets || [];
-  sel.innerHTML = '<option value="">Préréglages…</option><optgroup label="Intégrés">' +
-    Object.entries(FX_PRESETS).map(([k, p]) => `<option value="b:${k}">${esc(p.name)}</option>`).join('') + '</optgroup>' +
-    (user.length ? '<optgroup label="Mes préréglages">' + user.map((p, i) => `<option value="u:${i}">${esc(p.name)}</option>`).join('') + '</optgroup>' : '');
-  $('#fxDel').hidden = true;
-}
-function fillEqPresets() {
-  $('#eqPreset').innerHTML = '<option value="">Personnalisé</option>' +
-    Object.entries(EQ_PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('');
-}
-function renderEqBands() {
-  const t = edTile();
-  if (!t) return;
-  $('#eqBands').innerHTML = fxOf(t).eq.bands.map((b, i) =>
-    `<button type="button" class="eb${b.on ? '' : ' off'}${i === ebSel ? ' sel' : ''}" data-i="${i}" style="--bc:${EQ_COLORS[i]}" title="${esc(EQ_TYPES.find(x => x[0] === b.type)[1])} · ${fmtHz(b.freq)}${hasGain(b) ? ' · ' + fmtDb(b.gain) : ''}">` +
-    `<i></i>${i + 1}<span>${EQ_SHORT[b.type]}</span></button>`).join('');
-}
-function fillEqBand() {
-  const t = edTile();
-  if (!t) return;
-  const b = fxOf(t).eq.bands[ebSel];
-  $('#ebOn').checked = b.on;
-  $('#ebNum').textContent = 'Bande ' + (ebSel + 1);
-  $('#ebNum').style.color = EQ_COLORS[ebSel];
-  $('#ebType').value = b.type;
-  $('#ebFreq').value = Math.round(f2u(b.freq) * 1000); $('#ebFreqOut').textContent = fmtHz(b.freq);
-  $('#ebGain').value = b.gain; $('#ebGainOut').textContent = fmtDb(b.gain);
-  $('#ebQ').value = q2s(b.q); $('#ebQOut').textContent = b.q.toFixed(2);
-  $('#ebGainRow').hidden = !hasGain(b);
-  $('#ebQRow').hidden = !hasQ(b);
-  $('#ebSlopeRow').hidden = !isCut(b);
-  segSet('#ebSlope', String(b.slope === 24 ? 24 : 12));
-  $('#eqBand').classList.toggle('off', !b.on);
-}
-function fillFx() {
-  const t = edTile();
-  if (!t) return;
-  if (abBypass && abBypass !== edId) setAB(null);
-  else setAB(abBypass);
-  const fx = fxOf(t);
-  $('#eqOn').checked = fx.eq.on;
-  $('#eqBody').classList.toggle('off', !fx.eq.on);
-  $('#eqPreset').value = EQ_PRESETS[fx.eq.preset] ? fx.eq.preset : '';
-  const l = fx.lim;
-  $('#lOn').checked = l.on;
-  $('#limBody').classList.toggle('off', !l.on);
-  $('#lDrive').value = l.drive; $('#lDriveOut').textContent = fmtDb(l.drive);
-  $('#lCeil').value = l.ceiling; $('#lCeilOut').textContent = l.ceiling.toFixed(1) + ' dB';
-  $('#lRel').value = l.release; $('#lRelOut').textContent = l.release + ' ms';
-  $('#fxPaste').disabled = !fxClip;
-  $('#fxTab').classList.toggle('fxon', fxList(t).length > 0);
-  renderFxChain(); renderEqBands(); fillEqBand();
-  drawEq.dirty = true; drawCompCurve();
-}
-function applyFxPreset(t, key) {
-  if (key.startsWith('u:')) {
-    const p = (state.fxPresets || [])[+key.slice(2)];
-    if (!p) return;
-    t.fx = normFx(cloneJ(p.fx));
-    t.comp = Object.assign(defaultComp(), cloneJ(p.comp));
-    return;
-  }
-  const p = FX_PRESETS[key.slice(2)];
-  if (!p) return;
-  const fx = fxOf(t);
-  fx.eq = p.eq ? { on: true, preset: p.eq, bands: eqPreset(p.eq) } : Object.assign(fx.eq, { on: false });
-  t.comp = p.comp ? Object.assign(defaultComp(), COMP_PRESETS[p.comp], { on: true, preset: p.comp }) : Object.assign(t.comp, { on: false });
-  fx.lim = p.lim != null ? Object.assign(defaultLim(), { on: true, ceiling: p.lim }) : Object.assign(fx.lim, { on: false });
-}
-// Courbe de réponse d'une bande (dB), calculée par Web Audio lui-même
-function bandResp(b, freqs) {
-  const key = [b.type, b.freq, b.gain, b.q, b.slope, freqs.length].join('|');
-  let r = respCache.get(key);
-  if (r) return r;
-  if (!respCtx) respCtx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 128, 48000);
-  r = new Float32Array(freqs.length);
-  const mag = new Float32Array(freqs.length), ph = new Float32Array(freqs.length);
-  for (let i = 0; i < bandStages(b); i++) {
-    const f = respCtx.createBiquadFilter();
-    f.type = b.type; f.frequency.value = clamp(b.freq, 10, 23000); f.gain.value = b.gain || 0; f.Q.value = bandQ(b, i);
-    f.getFrequencyResponse(freqs, mag, ph);
-    for (let k = 0; k < r.length; k++) r[k] += 20 * Math.log10(Math.max(mag[k], 1e-5));
-  }
-  if (respCache.size > 300) respCache.clear();
-  respCache.set(key, r);
-  return r;
-}
-function eqGeom(cv) {
-  const dpr = window.devicePixelRatio || 1;
-  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
-  const pad = 12 * dpr;
-  return { dpr, W, H, X: f => f2u(f) * W, F: x => u2f(clamp(x / W, 0, 1)), Y: db => H / 2 - (db / GMAX) * (H / 2 - pad), G: y => (-(y - H / 2) / (H / 2 - pad)) * GMAX };
-}
-function handleY(b, geo) { return geo.Y(hasGain(b) ? b.gain : 0); }
-function drawSpectrum(g, an, sr, geo, color, fill) {
-  const { W, H, dpr } = geo;
-  const data = new Float32Array(an.frequencyBinCount);
-  an.getFloatFrequencyData(data);
-  const binHz = sr / an.fftSize, step = 2 * dpr;
-  const SY = db => H - ((db + 96) / 96) * H;   // −96 … 0 dB
-  g.beginPath(); g.moveTo(0, H);
-  for (let x = 0; x <= W; x += step) {
-    const f0 = geo.F(x), f1 = geo.F(x + step);
-    let i0 = Math.floor(f0 / binHz), i1 = Math.max(i0, Math.floor(f1 / binHz));
-    let m = -200;
-    for (let i = i0; i <= i1 && i < data.length; i++) if (data[i] > m) m = data[i];
-    const fc = Math.sqrt(f0 * f1);
-    m += 3 * Math.log2(fc / 1000);        // pente de 3 dB/octave : une musique équilibrée paraît plate
-    g.lineTo(x, clamp(SY(m), 0, H));
-  }
-  g.lineTo(W, H); g.closePath();
-  g.fillStyle = fill; g.fill();
-  g.strokeStyle = color; g.lineWidth = dpr; g.stroke();
-}
-function drawEq() {
-  drawEq.dirty = false;
-  const cv = $('#eqCanvas');
-  const t = edTile();
-  if (!cv || !t || !cv.offsetParent) return;
-  const geo = eqGeom(cv), { dpr, W, H, X, Y } = geo;
-  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = cv.getContext('2d');
-  g.clearRect(0, 0, W, H);
-  const eq = fxOf(t).eq;
-  const accent = cssv('--accent') || '#3e8bff', line = cssv('--line') || '#333', mute = cssv('--mute') || '#999', ink = cssv('--ink') || '#fff';
-  // grille
-  g.font = `${10 * dpr}px -apple-system, system-ui, sans-serif`;
-  g.lineWidth = 1; g.strokeStyle = line; g.fillStyle = mute;
-  g.textBaseline = 'bottom';
-  for (const [f, lb] of [[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']]) {
-    const x = Math.round(X(f)) + 0.5;
-    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
-    g.fillText(lb, x + 3 * dpr, H - 2 * dpr);
-  }
-  g.textBaseline = 'middle';
-  for (const db of [-12, -6, 0, 6, 12]) {
-    const y = Math.round(Y(db)) + 0.5;
-    g.globalAlpha = db === 0 ? 1 : 0.6;
-    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-    g.globalAlpha = 1;
-    if (db) g.fillText((db > 0 ? '+' : '') + db, 3 * dpr, y - 6 * dpr);
-  }
-  // spectre (avant les effets : gris · après : couleur d'accent)
-  const n = liveChain(t);
-  if (n) {
-    ensureAnalysers(n);
-    drawSpectrum(g, n.anIn, n.ctx.sampleRate, geo, 'rgba(160,165,175,.35)', 'rgba(160,165,175,.10)');
-    g.globalAlpha = 0.9;
-    drawSpectrum(g, n.anOut, n.ctx.sampleRate, geo, accent, 'rgba(62,139,255,.16)');
-    g.globalAlpha = 1;
-  }
-  // courbes
-  const N = Math.max(64, Math.round(W / (2 * dpr)));
-  const freqs = new Float32Array(N);
-  for (let k = 0; k < N; k++) freqs[k] = geo.F((k / (N - 1)) * W);
-  const tot = new Float32Array(N);
-  eq.bands.forEach((b, i) => {
-    if (!b.on) return;
-    const r = bandResp(b, freqs);
-    for (let k = 0; k < N; k++) tot[k] += r[k];
-    if (i === ebSel) {
-      g.beginPath(); g.moveTo(0, Y(0));
-      for (let k = 0; k < N; k++) g.lineTo((k / (N - 1)) * W, clamp(Y(r[k]), -H, 2 * H));
-      g.lineTo(W, Y(0)); g.closePath();
-      g.globalAlpha = 0.22; g.fillStyle = EQ_COLORS[i]; g.fill(); g.globalAlpha = 1;
-    }
-  });
-  g.beginPath();
-  for (let k = 0; k < N; k++) { const x = (k / (N - 1)) * W, y = clamp(Y(tot[k]), -H, 2 * H); if (k) g.lineTo(x, y); else g.moveTo(x, y); }
-  g.strokeStyle = eq.on && fxActive(t) ? ink : mute; g.lineWidth = 2 * dpr;
-  g.setLineDash(eq.on && fxActive(t) ? [] : [5 * dpr, 4 * dpr]); g.stroke(); g.setLineDash([]);
-  // points de réglage
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `600 ${10 * dpr}px -apple-system, system-ui, sans-serif`;
-  eq.bands.forEach((b, i) => {
-    const x = X(b.freq), y = handleY(b, geo), r = 8 * dpr;
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
-    if (b.on) { g.fillStyle = EQ_COLORS[i]; g.fill(); }
-    else { g.fillStyle = 'rgba(0,0,0,.45)'; g.fill(); g.strokeStyle = EQ_COLORS[i]; g.lineWidth = 1.5 * dpr; g.stroke(); }
-    if (i === ebSel) { g.beginPath(); g.arc(x, y, r + 3 * dpr, 0, Math.PI * 2); g.strokeStyle = ink; g.lineWidth = 1.5 * dpr; g.stroke(); }
-    g.fillStyle = b.on ? '#111' : EQ_COLORS[i];
-    g.fillText(String(i + 1), x, y + 0.5 * dpr);
-  });
-  g.textAlign = 'start';
-}
-drawEq.dirty = true;
-// Compresseur : vue défilante (niveau d'entrée en gris, réduction de gain en vert, seuil réglable)
-const dynHist = { id: null, lv: [], gr: [], buf: null };
-const DYN_MAX = 2000;
-const dynY = (db, H) => H * Math.pow(clamp(-db, 0, 60) / 60, 0.6);       // 0 dB en haut, −60 en bas
-const dynDb = (y, H) => -60 * Math.pow(clamp(y / H, 0, 1), 1 / 0.6);
-function dynSample(t, n) {
-  if (dynHist.id !== t.id) { dynHist.id = t.id; dynHist.lv = []; dynHist.gr = []; }
-  let lv = -120, gr = 0;
-  if (n && n.anComp && n.comp && t.comp.on && fxActive(t)) {
-    const a = n.anComp;
-    if (!dynHist.buf || dynHist.buf.length !== a.fftSize) dynHist.buf = new Float32Array(a.fftSize);
-    a.getFloatTimeDomainData(dynHist.buf);
-    let m = 0; for (const x of dynHist.buf) { const v = Math.abs(x); if (v > m) m = v; }
-    lv = m > 0 ? 20 * Math.log10(m) : -120;
-    gr = Math.min(0, n.comp.reduction || 0);
-  }
-  dynHist.lv.push(lv); dynHist.gr.push(gr);
-  if (dynHist.lv.length > DYN_MAX) { dynHist.lv.splice(0, dynHist.lv.length - DYN_MAX); dynHist.gr.splice(0, dynHist.gr.length - DYN_MAX); }
-}
-function drawCompCurve() {
-  const cv = $('#cCurve'), t = edTile();
-  if (!cv || !t || !cv.offsetParent) return;
-  const dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
-  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = cv.getContext('2d'), c = t.comp;
-  g.clearRect(0, 0, W, H);
-  const line = cssv('--line') || '#333', mute = cssv('--mute') || '#999', ink = cssv('--ink') || '#fff', green = cssv('--green') || '#46d17a';
-  const Y = db => dynY(db, H);
-  // graduations
-  g.font = `${10 * dpr}px -apple-system, system-ui, sans-serif`; g.textBaseline = 'middle';
-  g.strokeStyle = line; g.fillStyle = mute; g.lineWidth = 1;
-  for (const db of [-5, -10, -20, -40]) {
-    const y = Math.round(Y(db)) + 0.5;
-    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-    g.fillText(String(db), 4 * dpr, y - 7 * dpr);
-  }
-  g.fillText('0', 4 * dpr, 8 * dpr);
-  // historique : le plus récent à droite, 1 point par image et par pixel CSS
-  const same = dynHist.id === t.id;
-  const lv = same ? dynHist.lv : [], gr = same ? dynHist.gr : [];
-  const step = dpr, cnt = Math.min(lv.length, Math.ceil(W / step) + 1);
-  const x0 = W - (cnt - 1) * step;
-  if (cnt > 1) {
-    const off = lv.length - cnt;
-    g.beginPath(); g.moveTo(x0, H);
-    for (let i = 0; i < cnt; i++) g.lineTo(x0 + i * step, Y(lv[off + i]));
-    g.lineTo(W, H); g.closePath();
-    g.fillStyle = 'rgba(150,155,165,.30)'; g.fill();
-    g.strokeStyle = 'rgba(190,195,205,.55)'; g.lineWidth = dpr; g.stroke();
-    g.beginPath();
-    for (let i = 0; i < cnt; i++) { const x = x0 + i * step, y = Y(gr[off + i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
-    g.strokeStyle = c.on ? green : mute; g.lineWidth = 1.6 * dpr; g.stroke();
-  } else {
-    g.fillStyle = mute; g.textAlign = 'center';
-    g.fillText('Lancez l’écoute pour voir le signal', W / 2, H * 0.62);
-    g.textAlign = 'start';
-  }
-  // seuil
-  const ty = Math.round(Y(c.threshold)) + 0.5;
-  g.strokeStyle = c.on ? ink : mute; g.lineWidth = 1.5 * dpr;
-  g.beginPath(); g.moveTo(0, ty); g.lineTo(W, ty); g.stroke();
-  const lbl = `Seuil ${c.threshold} dB · ${c.ratio}:1`;
-  g.font = `600 ${11 * dpr}px -apple-system, system-ui, sans-serif`;
-  const tw = g.measureText(lbl).width + 16 * dpr, th = 18 * dpr, tx = (W - tw) / 2;
-  const by = clamp(ty - th / 2, 1, H - th - 1);
-  g.fillStyle = cssv('--well') || '#0b0c0e'; g.strokeStyle = c.on ? ink : mute; g.lineWidth = 1.2 * dpr;
-  g.beginPath();
-  if (g.roundRect) g.roundRect(tx, by, tw, th, th / 2); else g.rect(tx, by, tw, th);
-  g.fill(); g.stroke();
-  g.fillStyle = c.on ? ink : mute; g.textAlign = 'center';
-  g.fillText(lbl, W / 2, by + th / 2 + 0.5 * dpr);
-  g.textAlign = 'start';
-}
-function bindFx() {
-  const T = () => edTile();
-  fillFxPresets(); fillEqPresets();
-  $('#ebType').innerHTML = EQ_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-  $('#fxPlay').addEventListener('click', () => $('#lsPlay').click());
-  $('#fxAB').addEventListener('click', () => { const t = T(); if (!t) return; setAB(abBypass === t.id ? null : t.id); drawEq.dirty = true; drawCompCurve(); });
-  // modules : sélection, marche/arrêt, ordre
-  $('#fxChain').addEventListener('click', e => {
-    const t = T(); if (!t) return;
-    if (e.target.closest('#fxSwap')) { fxOf(t).order.reverse(); fxChanged(true); return; }
-    const pw = e.target.closest('[data-pw]');
-    const card = e.target.closest('.fx-card');
-    if (!card) return;
-    const m = card.dataset.mod;
-    if (pw) {
-      if (m === 'eq') fxOf(t).eq.on = !fxOf(t).eq.on;
-      else if (m === 'comp') t.comp.on = !t.comp.on;
-      else fxOf(t).lim.on = !fxOf(t).lim.on;
-      fillFx(); fillComp(); fxChanged(true);
-      return;
-    }
-    state.ui.fxMod = m; save();
-    renderFxChain();
-    requestAnimationFrame(() => { drawEq(); drawCompCurve(); });
-  });
-  // préréglages de chaîne
-  $('#fxPreset').addEventListener('change', e => {
-    const v = e.target.value, t = T();
-    $('#fxDel').hidden = !v.startsWith('u:');
-    if (!v || !t) return;
-    applyFxPreset(t, v);
-    fillFx(); fillComp(); fxChanged(true);
-    $('#fxPreset').value = v; $('#fxDel').hidden = !v.startsWith('u:');
-  });
-  const saveRow = on => { $('#fxSaveRow').hidden = !on; if (on) { $('#fxSaveName').value = tileName(T()) || ''; $('#fxSaveName').focus(); $('#fxSaveName').select(); } };
-  $('#fxSave').addEventListener('click', () => saveRow($('#fxSaveRow').hidden));
-  $('#fxSaveNo').addEventListener('click', () => saveRow(false));
-  const doSave = () => {
-    const t = T(), name = $('#fxSaveName').value.trim();
-    if (!t || !name) return;
-    const list = state.fxPresets || (state.fxPresets = []);
-    const p = { name, fx: cloneJ(fxOf(t)), comp: cloneJ(t.comp) };
-    const i = list.findIndex(x => x.name === name);
-    if (i >= 0) list[i] = p; else list.push(p);
-    save(); fillFxPresets(); saveRow(false);
-    $('#fxPreset').value = 'u:' + (i >= 0 ? i : list.length - 1); $('#fxDel').hidden = false;
-    toast(`Préréglage « ${name} » enregistré`);
-  };
-  $('#fxSaveOk').addEventListener('click', doSave);
-  $('#fxSaveName').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') doSave(); if (e.key === 'Escape') saveRow(false); });
-  armed($('#fxDel'), 'Confirmer', () => {
-    const v = $('#fxPreset').value;
-    if (!v.startsWith('u:')) return;
-    state.fxPresets.splice(+v.slice(2), 1);
-    save(); fillFxPresets();
-  });
-  // copier / coller (sur le son édité, et sur toute la sélection s'il en fait partie)
-  $('#fxCopy').addEventListener('click', () => { const t = T(); if (!t) return; fxClip = { fx: cloneJ(fxOf(t)), comp: cloneJ(t.comp) }; $('#fxPaste').disabled = false; toast('Effets copiés'); });
-  $('#fxPaste').addEventListener('click', () => {
-    const t = T(); if (!t || !fxClip) return;
-    const ids = picked.has(t.id) ? [...picked] : [t.id];
-    for (const id of ids) {
-      const x = tileById(id); if (!x) continue;
-      x.fx = normFx(cloneJ(fxClip.fx)); x.comp = Object.assign(defaultComp(), cloneJ(fxClip.comp));
-      for (const n of chainsOf(id)) wireChain(n, x);
-      refreshTile(id);
-    }
-    fillFx(); fillComp(); fxChanged(true);
-    toast(ids.length > 1 ? `Effets collés sur ${ids.length} sons` : 'Effets collés');
-  });
-  // EQ
-  $('#eqOn').addEventListener('change', e => { fxOf(T()).eq.on = e.target.checked; fillFx(); fxChanged(true); });
-  $('#eqPreset').addEventListener('change', e => {
-    const eq = fxOf(T()).eq, k = e.target.value;
-    if (!k) return;
-    eq.preset = k; eq.bands = eqPreset(k); eq.on = true;
-    fillFx(); fxChanged(true);
-  });
-  armed($('#eqReset'), 'Confirmer', () => { const eq = fxOf(T()).eq; eq.bands = eqPreset('flat'); eq.preset = 'flat'; fillFx(); fxChanged(true); });
-  $('#eqBands').addEventListener('click', e => {
-    const b = e.target.closest('.eb'); if (!b) return;
-    ebSel = +b.dataset.i; renderEqBands(); fillEqBand(); drawEq.dirty = true;
-  });
-  const band = () => fxOf(T()).eq.bands[ebSel];
-  const edited = structural => { const eq = fxOf(T()).eq; eq.preset = ''; $('#eqPreset').value = ''; fxChanged(structural); };
-  $('#ebOn').addEventListener('change', e => { band().on = e.target.checked; edited(true); });
-  $('#ebType').addEventListener('change', e => {
-    const b = band(); b.type = e.target.value; b.on = true;
-    if (isCut(b) && !b.slope) b.slope = 12;
-    if (hasQ(b) && !(b.q > 0)) b.q = 1;
-    edited(true);
-  });
-  $('#ebFreq').addEventListener('input', e => { band().freq = roundF(u2f(+e.target.value / 1000)); edited(false); });
-  $('#ebGain').addEventListener('input', e => { band().gain = +e.target.value; edited(false); });
-  $('#ebGain').addEventListener('dblclick', e => { band().gain = 0; edited(false); });
-  $('#ebQ').addEventListener('input', e => { band().q = s2q(+e.target.value); edited(false); });
-  $('#ebSlope').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; band().slope = +b.dataset.v; edited(true); });
-  // EQ : manipulation directe sur la courbe
-  const cv = $('#eqCanvas');
-  let drag = null;
-  const hit = e => {
-    const t = T(); if (!t) return -1;
-    const r = cv.getBoundingClientRect(), geo = eqGeom(cv);
-    const x = (e.clientX - r.left) * geo.dpr, y = (e.clientY - r.top) * geo.dpr;
-    let best = -1, bd = (18 * geo.dpr) ** 2;
-    fxOf(t).eq.bands.forEach((b, i) => {
-      const d = (geo.X(b.freq) - x) ** 2 + (handleY(b, geo) - y) ** 2;
-      if (d < bd) { bd = d; best = i; }
-    });
-    return best;
-  };
-  cv.addEventListener('pointerdown', e => {
-    const i = hit(e);
-    if (i < 0) return;
-    e.preventDefault();
-    ebSel = i;
-    drag = { id: e.pointerId, moved: false };
-    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
-    renderEqBands(); fillEqBand(); drawEq.dirty = true;
-  });
-  cv.addEventListener('pointermove', e => {
-    if (!drag || e.pointerId !== drag.id) { cv.style.cursor = hit(e) >= 0 ? 'grab' : 'default'; return; }
-    const t = T(); if (!t) return;
-    const r = cv.getBoundingClientRect(), geo = eqGeom(cv);
-    const x = (e.clientX - r.left) * geo.dpr, y = (e.clientY - r.top) * geo.dpr;
-    const eq = fxOf(t).eq, b = eq.bands[ebSel];
-    let structural = false;
-    if (!drag.moved) {
-      drag.moved = true;
-      if (!b.on) { b.on = true; structural = true; }
-      if (!eq.on) { eq.on = true; structural = true; $('#eqOn').checked = true; $('#eqBody').classList.remove('off'); }
-    }
-    b.freq = clamp(roundF(geo.F(x)), FMIN, FMAX);
-    if (hasGain(b)) b.gain = clamp(Math.round(geo.G(y) * 2) / 2, -GMAX, GMAX);
-    cv.style.cursor = 'grabbing';
-    edited(structural);
-  });
-  const end = e => { if (drag && e.pointerId === drag.id) { drag = null; cv.style.cursor = 'grab'; } };
-  cv.addEventListener('pointerup', end);
-  cv.addEventListener('pointercancel', end);
-  cv.addEventListener('dblclick', e => {
-    const i = hit(e); if (i < 0) return;
-    const t = T(), eq = fxOf(t).eq;
-    ebSel = i; eq.bands[i].on = !eq.bands[i].on;
-    if (eq.bands[i].on && !eq.on) { eq.on = true; fillFx(); }
-    edited(true);
-  });
-  cv.addEventListener('wheel', e => {
-    const t = T(); if (!t) return;
-    const b = fxOf(t).eq.bands[ebSel];
-    if (!hasQ(b)) return;
-    e.preventDefault();
-    b.q = clamp(Math.round(b.q * Math.pow(1.15, e.deltaY > 0 ? -1 : 1) * 100) / 100, 0.1, 18);
-    edited(false);
-  }, { passive: false });
-  // Compresseur : la ligne de seuil se fait glisser
-  const cc = $('#cCurve');
-  let tdrag = null;
-  const nearT = e => {
-    const t = T(); if (!t) return false;
-    const r = cc.getBoundingClientRect();
-    return Math.abs(e.clientY - r.top - dynY(t.comp.threshold, r.height)) < 14;
-  };
-  const setT = e => {
-    const t = T(), r = cc.getBoundingClientRect();
-    t.comp.threshold = clamp(Math.round(dynDb(e.clientY - r.top, r.height)), -60, 0);
-    t.comp.preset = '';
-    if (!t.comp.on) { t.comp.on = true; compChanged(true); renderPills(); } else compChanged(false);
-  };
-  cc.addEventListener('pointerdown', e => {
-    if (!nearT(e)) return;
-    e.preventDefault(); tdrag = e.pointerId;
-    try { cc.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
-  });
-  cc.addEventListener('pointermove', e => {
-    if (tdrag === e.pointerId) { setT(e); return; }
-    cc.style.cursor = nearT(e) ? 'ns-resize' : 'default';
-  });
-  const tend = e => { if (tdrag === e.pointerId) tdrag = null; };
-  cc.addEventListener('pointerup', tend);
-  cc.addEventListener('pointercancel', tend);
-  // Limiteur
-  $('#lOn').addEventListener('change', e => { fxOf(T()).lim.on = e.target.checked; fillFx(); fxChanged(true); });
-  const lim = (id, field) => $(id).addEventListener('input', e => { fxOf(T()).lim[field] = +e.target.value; fillFx(); fxChanged(false); });
-  lim('#lDrive', 'drive'); lim('#lCeil', 'ceiling'); lim('#lRel', 'release');
-  window.addEventListener('resize', () => { drawEq.dirty = true; drawCompCurve(); });
-}
-function fxFrame(t) {
-  const n = liveChain(t);
-  const live = n && fxActive(t);
-  const fx = fxOf(t);
-  if (state.ui.fxMod === 'eq' && (n || drawEq.dirty)) drawEq();
-  if (state.ui.fxMod === 'comp' && n) {
-    ensureCompTap(n);
-    dynSample(t, n);
-    drawCompCurve();
-  }
-  const gr = (meter, out, st, node, on, unit) => {
-    const r = live && on && node ? Math.min(0, node.reduction || 0) : null;
-    $(meter).style.width = r == null ? '0' : clamp(-r / unit * 100, 0, 100) + '%';
-    $(out).textContent = r == null ? '—' : r.toFixed(1) + ' dB';
-    const s = document.querySelector(`[data-st="${st}"]`);
-    if (s) s.textContent = r != null && r < -0.05 ? r.toFixed(1) + ' dB' : (st === 'comp' ? t.comp.ratio + ':1' : fmtDb(fx.lim.ceiling));
-  };
-  gr('#lMeter', '#lRedOut', 'lim', n && n.lim && n.lim.comp, fx.lim.on, 12);
-  gr('#cMeter', '#cRedOut', 'comp', n && n.comp, t.comp.on, 24);
-  const listening = lsListening(t);
-  $('#fxPlay').classList.toggle('on', listening);
-  const ic = $('#lsPlay').innerHTML;
-  if ($('#fxPlay').innerHTML !== ic) $('#fxPlay').innerHTML = ic;
 }
 function fillComp() {
   const c = edTile().comp;
@@ -3055,14 +1752,11 @@ function fillComp() {
   $('#cAtt').value = c.attack; $('#cAttOut').textContent = c.attack + ' ms';
   $('#cRel').value = c.release; $('#cRelOut').textContent = c.release + ' ms';
   $('#cMake').value = c.makeup; $('#cMakeOut').textContent = fmtDb(c.makeup);
-  drawCompCurve();
 }
 function compChanged(rewire) {
   const t = edTile();
   for (const n of chainsOf(t.id)) { if (rewire) wireChain(n, t); else setCompParams(n, t); }
-  fillComp(); renderFxChain();
-  $('#fxTab').classList.toggle('fxon', fxList(t).length > 0);
-  edChanged();
+  fillComp(); edChanged();
 }
 function volChanged() {
   const t = edTile();
@@ -3164,6 +1858,7 @@ function drawWave() {
     g.fillRect(X(pos) - dpr, 0, 2 * dpr, H);
   }
 }
+let meterShown = false;
 function editorFrame() {
   const t = edTile();
   if (!t) return;
@@ -3178,7 +1873,17 @@ function editorFrame() {
   const selBtn = $('#selTools [data-op=play]');
   if (selBtn) selBtn.textContent = pv && preview.sel ? '■ Arrêter' : '▶ Pré-écouter la sélection';
   if (activeVoice(t.id) || pv) drawWave();
-  if (state.ui.edTab === 'fx') fxFrame(t);
+  const n = voices.get(t.id) || (pv ? preview : null);
+  if (n && n.comp) {
+    const r = Math.min(0, n.comp.reduction || 0);
+    $('#cMeter').style.width = clamp(-r / 24 * 100, 0, 100) + '%';
+    $('#cRedOut').textContent = r.toFixed(1) + ' dB';
+    meterShown = true;
+  } else if (meterShown) {
+    $('#cMeter').style.width = '0';
+    $('#cRedOut').textContent = '—';
+    meterShown = false;
+  }
 }
 function zoom(factor, center) {
   const t = edTile();
@@ -3218,10 +1923,10 @@ function bindEditor() {
     fillNorm(); volChanged(); edChanged();
   });
   // Comportement : boutons-icônes
-  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); renderPills(); });
-  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); applySolo(t); renderPills(); });
-  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); liveChanged(); });
-  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); renderPills(); });
+  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); });
+  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); });
+  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); edChanged(); });
+  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); });
   // Écoute
   $('#lsTarget').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -3260,11 +1965,11 @@ function bindEditor() {
     const t = T();
     t.stopMode = b.dataset.v;
     if (t.stopMode === 'fade' && !(t.fadeOut > 0)) t.fadeOut = 1.5;
-    fillEditor(); liveChanged();
+    fillEditor(); edChanged();
   });
-  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; liveChanged(); });
+  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; edChanged(); });
   $('#edFadeIn').addEventListener('input', e => { T().fadeIn = clamp(+e.target.value || 0, 0, 30); edChanged(); });
-  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); liveChanged(); });
+  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); edChanged(); });
   $('#edNotes').addEventListener('input', e => {
     T().notes = e.target.value;
     $('#notesTab').classList.toggle('has', !!e.target.value.trim());
@@ -3289,7 +1994,7 @@ function bindEditor() {
     pickTarget = { set: f.set, slot: f.slot };
     $('#filePick').click();
   });
-  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); liveChanged(); });
+  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); edChanged(); });
   $('#edPreview').addEventListener('click', lsToggle);
   armed($('#edDelete'), 'Confirmer la suppression', () => {
     const f = findTile(edId);
@@ -3326,7 +2031,7 @@ function bindEditor() {
   armed($('#edOrig'), 'Confirmer', () => undoEdit(true));
 
   // Compression
-  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); renderPills(); });
+  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); });
   $('#cPreset').addEventListener('change', e => {
     const c = T().comp, p = COMP_PRESETS[e.target.value];
     c.preset = e.target.value;
@@ -3381,7 +2086,7 @@ function bindEditor() {
   const up = () => {
     if (!drag) return;
     if (drag.kind === 'sel' && sel && sel.b - sel.a < 0.005) sel = null;
-    if (drag.kind === 'trim') liveChanged();
+    if (drag.kind === 'trim') edChanged();
     drag = null;
     updateEditInfo(); drawWave();
   };
@@ -3519,7 +2224,6 @@ function fillSetPanel() {
   $('#setCols').value = s.cols;
   $('#setRows').value = s.rows;
   $('#setDelete').disabled = state.sets.length < 2;
-  segSet('#setView', s.view || 'grid');
   const hidden = s.tiles.filter((t, i) => t && i >= cellCount(s)).length;
   $('#setHint').textContent = hidden
     ? `${hidden} son(s) hors de la grille actuelle : agrandissez-la pour les retrouver.`
@@ -3527,7 +2231,8 @@ function fillSetPanel() {
 }
 function bindSetPanel() {
   $('#setList').addEventListener('click', e => { const b = e.target.closest('.set-item'); if (b) goSet(+b.dataset.i); });
-  $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) goSet(+b.dataset.i); });
+  $('#setTitle').addEventListener('click', () => togglePanel('left'));
+  $('#addSounds').addEventListener('click', () => { pickTarget = null; $('#filePick').click(); });
   $('#addSet').addEventListener('click', () => {
     state.sets.push(newSet('Set ' + (state.sets.length + 1)));
     goSet(state.sets.length - 1);
@@ -3541,7 +2246,6 @@ function bindSetPanel() {
     s.rows = clamp(parseInt($('#setRows').value, 10) || s.rows, 1, MAX_ROWS);
     save(); renderGrid(); fillSetPanel();
   };
-  $('#setView').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); });
   $('#setCols').addEventListener('change', dims);
   $('#setRows').addEventListener('change', dims);
   armed($('#setKeys'), 'Confirmer', () => {
@@ -3676,27 +2380,15 @@ async function exportAll() {
   } catch (e) { console.warn(e); toast('Export impossible'); }
 }
 async function importFile(file, quiet) {
-  let data;
-  try { data = JSON.parse(await file.text()); } catch (e) { toast('Fichier de sauvegarde invalide'); return false; }
-  return importData(data, async f => (f.data != null ? b64ToAb(f.data) : null));
-}
-// Charge une sauvegarde : `getData(f)` renvoie le contenu audio de chaque son (ArrayBuffer ou null)
-async function importData(data, getData) {
   try {
+    const data = JSON.parse(await file.text());
     if (!data || data.app !== 'cartouchier' || !data.state) throw new Error('format');
     stopAll(0); stopPreview();
     edId = null; sel = null; view = null;
-    buffers.clear(); failed.clear(); memFiles.clear(); picked.clear(); bkMeta.clear();
+    buffers.clear(); failed.clear(); memFiles.clear(); b64Cache.clear(); picked.clear();
     if (persist) { try { await DB.clear('files'); } catch (e) { persist = false; } }
-    const entries = Object.entries(data.files || {});
-    let missing = 0, k = 0;
-    for (const [id, f] of entries) {
-      if (++k % 5 === 0) toast(`Chargement des sons… ${k}/${entries.length}`);
-      let ab = null;
-      try { ab = await getData(f); } catch (e) { ab = null; }
-      if (!ab) { missing++; continue; }
-      const rec = { name: f.name, type: f.type, data: ab };
-      bkMeta.set(id, { name: f.name, type: f.type });
+    for (const [id, f] of Object.entries(data.files || {})) {
+      const rec = { name: f.name, type: f.type, data: b64ToAb(f.data) };
       if (persist) { try { await DB.put('files', id, rec); continue; } catch (e) { persist = false; } }
       memFiles.set(id, rec);
     }
@@ -3705,7 +2397,7 @@ async function importData(data, getData) {
     cueMaster.gain.value = dbToGain(state.cueDb);
     syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme();
     save(); render(); fillEditor(); updateStatus(); menuDlg.close();
-    toast(missing ? `Sauvegarde chargée · ${missing} son(s) introuvable(s) dans la sauvegarde` : 'Sauvegarde chargée');
+    toast('Sauvegarde chargée');
     preload();
     return true;
   } catch (e) { console.warn(e); toast('Fichier de sauvegarde invalide'); return false; }
@@ -3719,9 +2411,6 @@ function bindMenu() {
     $('#fadeAll').value = state.fadeAll;
     $('#xfade').value = state.xfade || 0;
     $('#endWarn').value = state.endWarn != null ? state.endWarn : 10;
-    $('#skipSil').checked = !!state.skipSilence;
-    $('#silDb').value = String(state.silenceDb != null ? state.silenceDb : -50);
-    $('#silDb').disabled = !state.skipSilence;
     $('#themeName').value = '';
     fillThemeUI();
     bkUI();
@@ -3732,9 +2421,6 @@ function bindMenu() {
   });
   menuDlg.addEventListener('click', e => { if (e.target === menuDlg) menuDlg.close(); });
   $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
-  const silChanged = () => { $('#silDb').disabled = !state.skipSilence; save(); render(); fillEditor(); renderPills(); };
-  $('#skipSil').addEventListener('change', e => { state.skipSilence = e.target.checked; silChanged(); });
-  $('#silDb').addEventListener('change', e => { state.silenceDb = +e.target.value; silChanged(); });
   $('#xfade').addEventListener('input', e => { state.xfade = clamp(+e.target.value || 0, 0, 20); save(); renderPills(); });
   for (const [id, field, pick] of OUT_FIELDS) {
     $(id).addEventListener('change', e => {
@@ -3813,22 +2499,7 @@ function bindUI() {
   // Mode maintien : le son part dès l'appui et s'arrête au relâchement.
   grid.addEventListener('pointerdown', e => {
     wake();
-    if (e.button !== 0 || e.target.closest('.gear, .list-bar, .list-foot, .r-note')) return;
-    // liste : la pastille sélectionne le son sans le lancer
-    const num = e.target.closest('.r-dot');
-    if (num) {
-      const t = curSet().tiles[+num.closest('.tile').dataset.i];
-      if (t) {
-        e.preventDefault();
-        const s = curSet();
-        if (!Array.isArray(s.played)) s.played = [];
-        const k = s.played.indexOf(t.id);
-        if (k >= 0) s.played.splice(k, 1); else if (!voices.has(t.id)) s.played.push(t.id);
-        save(); refreshCursor();
-        suppressClickUntil = performance.now() + 400;
-      }
-      return;
-    }
+    if (e.button !== 0 || e.target.closest('.gear')) return;
     const el = e.target.closest('.tile');
     const t = el ? curSet().tiles[+el.dataset.i] : null;
     const multi = e.metaKey || e.ctrlKey;
@@ -3858,7 +2529,7 @@ function bindUI() {
     pickAnchor = i;
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, slot: +el.dataset.i, tile: t, el, drag: false, holdStarted: false };
     try { el.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
-    if (t.hold && !editing && !isList()) { triggerTile(t); press.holdStarted = true; }
+    if (t.hold && !editing) { triggerTile(t); press.holdStarted = true; }
   });
   window.addEventListener('pointermove', e => {
     if (lasso && e.pointerId === lasso.id) {
@@ -3897,7 +2568,6 @@ function bindUI() {
     press = null;
     if (p.holdStarted) { releaseHold(p.tile); return; }
     if (editing) openEditor(p.tile.id);
-    else if (isList()) rowClick(p.tile);
     else triggerTile(p.tile);
   });
   window.addEventListener('pointercancel', e => {
@@ -3907,43 +2577,17 @@ function bindUI() {
     endDrag();
   });
   grid.addEventListener('click', e => {
-    const act = e.target.closest('[data-act]');
-    if (act) {
-      const s = curSet(), a = act.dataset.act;
-      wake();
-      if (a === 'prev') listPrev();
-      else if (a === 'next') listNext();
-      else if (a === 'toggle') listToggle();
-      else if (a === 'stop') listStop();
-      else if (a === 'reset') listReset();
-      else if (a === 'mode') { const b = e.target.closest('button'); if (b) setPlayMode(s, b.dataset.v); }
-      return;
-    }
     if (performance.now() < suppressClickUntil) return;
     const el = e.target.closest('.tile');
     if (!el) return;
-    if (el.classList.contains('add')) { pickTarget = { set: curSet(), slot: appendSlot(curSet()) }; $('#filePick').click(); return; }
     const i = +el.dataset.i;
     const t = curSet().tiles[i];
     if (t && e.target.closest('.gear')) { openEditor(t.id); return; }
     // une case vide ne réagit pas au simple clic (il sert à désélectionner) : double-clic pour ajouter
   });
-  grid.addEventListener('input', e => {
-    if (e.target.dataset.act === 'xfade') { setListXfade(curSet(), e.target.value); return; }
-    const note = e.target.closest('.r-note');
-    if (note) {   // note éditée directement dans la liste
-      const t = curSet().tiles[+note.closest('.tile').dataset.i];
-      if (!t) return;
-      t.notes = note.value;
-      save();
-      if (t.id === edId) { $('#edNotes').value = t.notes; $('#notesTab').classList.toggle('has', !!t.notes.trim()); }
-    }
-  });
-  grid.addEventListener('change', e => { if (e.target.dataset.act === 'xfade') e.target.blur(); });
-  grid.addEventListener('keydown', e => { if (e.target.closest('.r-note') && e.key === 'Escape') e.target.blur(); });
   grid.addEventListener('dblclick', e => {
     const el = e.target.closest('.tile.empty');
-    if (!el || el.classList.contains('add')) return;
+    if (!el) return;
     pickTarget = { set: curSet(), slot: +el.dataset.i };
     $('#filePick').click();
   });
@@ -3963,17 +2607,13 @@ function bindUI() {
     if (!el) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    if (isList()) { clearIns(); el.classList.add('ins-before'); return; }
-    const hi = +el.dataset.i, hc = curSet().cols;
-    dragPt = { x: e.clientX, y: e.clientY };
-    if (!gridHover || gridHover.r !== Math.floor(hi / hc) || gridHover.c !== hi % hc) { gridHover = { r: Math.floor(hi / hc), c: hi % hc }; layoutRows(); }
     clearOver(el);
     el.classList.add('over');
     el.classList.toggle('over-replace', !el.classList.contains('empty'));
   });
   grid.addEventListener('dragleave', e => {
     const el = e.target.closest('.tile');
-    if (el && !el.contains(e.relatedTarget)) el.classList.remove('over', 'over-replace', 'ins-before');
+    if (el && !el.contains(e.relatedTarget)) el.classList.remove('over', 'over-replace');
   });
   grid.addEventListener('drop', e => {
     const el = e.target.closest('.tile');
@@ -3982,20 +2622,12 @@ function bindUI() {
     el.classList.remove('over', 'over-replace');
     clearOver(null);
     document.body.classList.remove('filedrag');
-    gridHover = null;
-    if (isList()) {
-      clearIns();
-      const before = el.classList.contains('add') ? null : +el.dataset.i;
-      collectDropped(e.dataTransfer).then(files => { if (files.length) addFilesList(files, before); });
-      return;
-    }
     const slot = +el.dataset.i;
     collectDropped(e.dataTransfer).then(files => { if (files.length) addFiles(files, slot); });
   });
   const fileDrag = on => {
     if (document.body.classList.contains('filedrag') === on) return;
     document.body.classList.toggle('filedrag', on);
-    if (!on) gridHover = null;
     layoutRows();
   };
   window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) fileDrag(true); });
@@ -4005,8 +2637,7 @@ function bindUI() {
     e.preventDefault();
     clearOver(null);
     fileDrag(false);
-    clearIns();
-    if (e.dataTransfer) collectDropped(e.dataTransfer).then(files => { if (files.length) { if (isList()) addFilesList(files, null); else addFiles(files, null); } });
+    if (e.dataTransfer) collectDropped(e.dataTransfer).then(files => { if (files.length) addFiles(files, null); });
   });
   $('#filePick').addEventListener('change', e => {
     const files = [...e.target.files];
@@ -4023,7 +2654,6 @@ function bindUI() {
   document.querySelectorAll('.side-close').forEach(b => b.addEventListener('click', () => togglePanel(b.dataset.close, false)));
   $('#fadeAllBtn').addEventListener('click', () => { wake(); stopAll(state.fadeAll); });
   $('#stopAllBtn').addEventListener('click', () => { wake(); stopAll(0); });
-  $('#viewBtn').addEventListener('click', () => setView(isList() ? 'grid' : 'list'));
   $('#editBtn').addEventListener('click', () => {
     editing = !editing;
     document.body.classList.toggle('editing', editing);
@@ -4059,23 +2689,6 @@ function bindUI() {
     if (e.metaKey || e.ctrlKey) return;
     wake();
     if (e.key === 'Escape') { e.preventDefault(); stopAll(e.shiftKey ? 0 : state.fadeAll); return; }
-    if (isList() && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      if (tg && tg.type === 'range') return;
-      e.preventDefault();
-      moveCursor(e.key === 'ArrowUp' ? -1 : 1);
-      return;
-    }
-    // Liste : Espace = suivant · Entrée = lancer le son sélectionné · pas de raccourcis de cartouches
-    if (isList()) {
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
-        e.preventDefault();
-        if (e.repeat) return;
-        if (e.code === 'Space') listNext();
-        else { const c = cursorTile(); if (c) playRow(c, !paused.has(c.id)); }
-        return;
-      }
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       if (tg && tg.type === 'range') return;
       e.preventDefault();
@@ -4113,9 +2726,7 @@ function bindUI() {
     }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && bk.dirty) writeBackup(); });
-  // relayout à l'image suivante : évite une boucle quand la mise en page change la taille de la grille
-  let roPending = false;
-  try { new ResizeObserver(() => { if (roPending) return; roPending = true; requestAnimationFrame(() => { roPending = false; layoutRows(); }); }).observe(grid); }
+  try { new ResizeObserver(() => layoutRows()).observe(grid); }
   catch (e) { window.addEventListener('resize', redrawTileWaves); }
   // Les enchaînements continuent même si l'onglet n'est pas au premier plan
   setInterval(tickQueues, 40);
@@ -4131,100 +2742,31 @@ async function preload() {
 // ---------- Sauvegarde permanente dans un fichier (Chrome / Edge) ----------
 // L'emplacement est choisi une fois ; ensuite chaque modification y est écrite
 // automatiquement (quelques secondes après la dernière modification).
-// Format dossier (recommandé) : <dossier>/cartouchier.json (sets, réglages, notes)
-// + <dossier>/sons/<id>__<nom du fichier> (les sons tels quels, écrits une seule fois).
-// Un son n'est jamais modifié sur place (une édition crée un nouveau son) : seuls les nouveaux sons
-// sont écrits, et ceux qui ne servent plus sont retirés. L'ancien format (un seul .json) reste géré.
-const CAN_FS = typeof window.showDirectoryPicker === 'function';
-const BK_JSON = 'cartouchier.json', BK_DIR = 'sons';
-const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '', progress: '' };
-const bkMeta = new Map();   // id -> { name, type } des sons (pour réécrire le .json sans relire l'audio)
-const isFolder = () => !!(bk.handle && bk.handle.kind === 'directory');
+const CAN_FS = typeof window.showSaveFilePicker === 'function';
+const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '' };
+const b64Cache = new Map();   // sons déjà encodés, pour ne pas tout réencoder à chaque sauvegarde
+async function fileB64(id) {
+  if (b64Cache.has(id)) return b64Cache.get(id);
+  const rec = await getFile(id);
+  if (!rec) return null;
+  const v = { name: rec.name, type: rec.type, data: await abToB64(rec.data) };
+  b64Cache.set(id, v);
+  return v;
+}
 async function buildBackupBlob() {
   const used = usedFileIds();
   const parts = ['{"app":"cartouchier","version":3,"savedAt":', JSON.stringify(new Date().toISOString()),
     ',"state":', JSON.stringify(state), ',"files":{'];
   let first = true;
   for (const id of used) {
-    const rec = await getFile(id);
-    if (!rec) continue;
-    parts.push((first ? '' : ',') + JSON.stringify(id) + ':' + JSON.stringify({ name: rec.name, type: rec.type, data: await abToB64(rec.data) }));
+    const f = await fileB64(id);
+    if (!f) continue;
+    parts.push((first ? '' : ',') + JSON.stringify(id) + ':' + JSON.stringify(f));
     first = false;
   }
   parts.push('}}');
+  for (const id of [...b64Cache.keys()]) if (!used.has(id)) b64Cache.delete(id);
   return new Blob(parts, { type: 'application/json' });
-}
-const EXT_OF = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/aiff': 'aiff', 'audio/x-aiff': 'aiff',
-  'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/webm': 'webm' };
-function soundFileName(id, rec) {
-  let n = String(rec.name || 'son').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || 'son';
-  if (!/\.[a-z0-9]{2,4}$/i.test(n)) n += '.' + (EXT_OF[rec.type] || 'audio');
-  if (n.length > 90) { const ext = n.slice(n.lastIndexOf('.')); n = n.slice(0, 90 - ext.length) + ext; }
-  return id + '__' + n;
-}
-async function readFolderJson(dir) {
-  try {
-    const fh = await dir.getFileHandle(BK_JSON);
-    return JSON.parse(await (await fh.getFile()).text());
-  } catch (e) { return null; }
-}
-async function writeFolder(dir) {
-  const used = usedFileIds();
-  const sons = await dir.getDirectoryHandle(BK_DIR, { create: true });
-  const have = new Map();   // id -> nom du fichier déjà présent
-  for await (const [name, h] of sons.entries()) {
-    if (h.kind === 'file' && name.includes('__')) have.set(name.slice(0, name.indexOf('__')), name);
-  }
-  if (!bkMeta.size) {        // première écriture depuis l'ouverture : on reprend les noms du .json existant
-    const prev = await readFolderJson(dir);
-    if (prev && prev.files) for (const [id, f] of Object.entries(prev.files)) bkMeta.set(id, { name: f.name, type: f.type });
-  }
-  const files = {};
-  const todo = [...used].filter(id => !have.has(id) || !bkMeta.has(id));
-  let k = 0;
-  for (const id of used) {
-    let name = have.get(id);
-    if (!name || !bkMeta.has(id)) {
-      const rec = await getFile(id);
-      if (!rec) continue;
-      bkMeta.set(id, { name: rec.name, type: rec.type });
-      if (!name) {
-        k++; bk.progress = todo.length > 1 ? ` (${k}/${todo.length})` : ''; bkUI();
-        name = soundFileName(id, rec);
-        const fh = await sons.getFileHandle(name, { create: true });
-        const w = await fh.createWritable();
-        await w.write(rec.data);
-        await w.close();
-        have.set(id, name);
-      }
-    }
-    const m = bkMeta.get(id);
-    files[id] = { name: m.name, type: m.type, path: BK_DIR + '/' + name };
-  }
-  bk.progress = '';
-  const json = JSON.stringify({ app: 'cartouchier', version: 4, savedAt: new Date().toISOString(), state, files });
-  const jh = await dir.getFileHandle(BK_JSON, { create: true });
-  const w = await jh.createWritable();
-  await w.write(new Blob([json], { type: 'application/json' }));
-  await w.close();
-  // sons qui ne servent plus (supprimés ou remplacés par une version éditée)
-  for (const [id, name] of have) {
-    if (used.has(id)) continue;
-    try { await sons.removeEntry(name); } catch (e) { /* rien */ }
-    bkMeta.delete(id);
-  }
-}
-async function importFolder(dir) {
-  const data = await readFolderJson(dir);
-  if (!data) { toast(`Aucune sauvegarde (${BK_JSON}) dans ce dossier`); return false; }
-  return importData(data, async f => {
-    if (f.data != null) return b64ToAb(f.data);
-    if (!f.path) return null;
-    const parts = f.path.split('/');
-    let d = dir;
-    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
-    return (await (await d.getFileHandle(parts[parts.length - 1])).getFile()).arrayBuffer();
-  });
 }
 async function bkInit() {
   if (!CAN_FS) { bkUI(); return; }
@@ -4249,77 +2791,66 @@ async function writeBackup() {
   if (bk.perm !== 'granted') { bkUI(); return; }
   bk.writing = true; bk.dirty = false; bkUI();
   try {
-    if (isFolder()) await writeFolder(bk.handle);
-    else {                    // ancien format : un seul fichier .json
-      const blob = await buildBackupBlob();
-      const w = await bk.handle.createWritable();
-      await w.write(blob);
-      await w.close();
-    }
+    const blob = await buildBackupBlob();
+    const w = await bk.handle.createWritable();
+    await w.write(blob);
+    await w.close();
     bk.last = Date.now(); bk.error = '';
   } catch (e) {
     console.warn(e);
     bk.error = e.message || 'erreur';
     bk.dirty = true;
   }
-  bk.writing = false; bk.progress = '';
+  bk.writing = false;
   bkUI();
 }
 async function bkAuthorize() {
   if (!bk.handle) return;
   try { bk.perm = await bk.handle.requestPermission({ mode: 'readwrite' }); } catch (e) { /* refusé */ }
   if (bk.perm === 'granted') { bk.dirty = true; await writeBackup(); }
-  else toast('Accès à la sauvegarde refusé');
+  else toast('Accès au fichier de sauvegarde refusé');
   bkUI();
 }
+const BK_TYPES = [{ description: 'Sauvegarde du Cartouchier', accept: { 'application/json': ['.json'] } }];
 async function bkSetHandle(h) {
   bk.handle = h; bk.perm = 'granted';
-  bkMeta.clear();
-  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce dossier : à refaire à la prochaine ouverture'); }
-}
-async function pickFolder() {
-  const h = await window.showDirectoryPicker({ id: 'cartouchier-sauvegarde', mode: 'readwrite' });
-  if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted' &&
-      (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('refus');
-  return h;
+  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce fichier : à refaire à la prochaine ouverture'); }
 }
 async function bkChoose() {
   try {
-    const h = await pickFolder();
-    if (await readFolderJson(h)) {
-      toast('Ce dossier contient déjà une sauvegarde : utilisez « Reprendre une sauvegarde existante », ou choisissez un dossier vide');
-      return;
-    }
+    const h = await window.showSaveFilePicker({ suggestedName: 'cartouchier-sauvegarde.json', types: BK_TYPES });
     await bkSetHandle(h);
     bk.dirty = true;
-    toast(`Sauvegarde permanente dans le dossier « ${h.name} » : copie des sons…`);
     await writeBackup();
-    if (!bk.error) toast(`Sauvegarde permanente : dossier « ${h.name} »`);
-  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce dossier'); }
+    toast(`Sauvegarde permanente : ${h.name}`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser cet emplacement'); }
   bkUI();
 }
 async function bkOpenExisting() {
   try {
-    const h = await pickFolder();
-    if (!(await importFolder(h))) return;
+    const [h] = await window.showOpenFilePicker({ types: BK_TYPES, multiple: false });
+    if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Accès au fichier refusé'); return; }
+    const file = await h.getFile();
+    if (file.size > 0) {
+      const ok = await importFile(file, true);
+      if (!ok) return;
+    }
     await bkSetHandle(h);
     bk.dirty = true;
     await writeBackup();
-    toast(`Sauvegarde permanente : dossier « ${h.name} »`);
-  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce dossier'); }
+    toast(`Sauvegarde permanente : ${h.name}`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce fichier'); }
   bkUI();
 }
 async function bkRestore() {
   if (!bk.handle) return;
   try {
     if ((await bk.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
-    if (isFolder()) { bkMeta.clear(); await importFolder(bk.handle); }
-    else await importFile(await bk.handle.getFile());
-  } catch (e) { toast('Lecture de la sauvegarde impossible'); }
+    await importFile(await bk.handle.getFile());
+  } catch (e) { toast('Lecture du fichier de sauvegarde impossible'); }
 }
 function bkStop() {
   bk.handle = null; bk.dirty = false; clearTimeout(bk.timer);
-  bkMeta.clear();
   DB.del('kv', 'backupHandle').catch(() => {});
   bkUI();
 }
@@ -4331,7 +2862,7 @@ function bkUI() {
   let txt = '', cls = '';
   if (has) {
     if (bk.perm !== 'granted') { txt = `Sauvegarde « ${name} » en pause : cliquer pour autoriser`; cls = 'warn'; }
-    else if (bk.writing) txt = 'Sauvegarde…' + bk.progress;
+    else if (bk.writing) txt = 'Sauvegarde…';
     else if (bk.error) { txt = `Échec de la sauvegarde : cliquer pour réessayer`; cls = 'warn'; }
     else if (bk.dirty) txt = 'Modifications en attente de sauvegarde…';
     else if (bk.last) txt = `Sauvegardé dans « ${name} » à ${hhmm(bk.last)}`;
@@ -4343,7 +2874,7 @@ function bkUI() {
   updateStatus();
   // préférences
   if (!$('#bkFile')) return;
-  $('#bkFile').textContent = has ? (isFolder() ? '📁 ' + name : name + ' (ancien format : un seul fichier)') : 'aucun';
+  $('#bkFile').textContent = has ? name : 'aucun';
   $('#bkAuth').hidden = !has || bk.perm === 'granted';
   $('#bkNow').hidden = !has || bk.perm !== 'granted';
   $('#bkRestore').hidden = !has;
@@ -4351,11 +2882,10 @@ function bkUI() {
   $('#bkChoose').hidden = !CAN_FS;
   $('#bkOpen').hidden = !CAN_FS;
   $('#bkHint').textContent = !CAN_FS
-    ? 'La sauvegarde permanente dans un dossier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
-    : !has ? 'Choisissez un dossier vide (par exemple dans iCloud Drive ou sur une clé USB). Le Cartouchier y range cartouchier.json (sets, réglages, notes) et un sous-dossier « sons » avec les fichiers audio tels quels. Ensuite, chaque modification y est sauvegardée automatiquement.'
-      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
-        : !isFolder() ? 'Ancien format : tout est réécrit dans un seul gros fichier à chaque modification. Cliquez « Choisir un dossier… » pour passer au format dossier (les sons ne sont alors écrits qu’une fois).'
-          : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. Seuls les sons nouveaux ou modifiés sont écrits.`;
+    ? 'La sauvegarde permanente dans un fichier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
+    : !has ? 'Choisissez où enregistrer le fichier (par exemple un dossier iCloud ou une clé USB). Ensuite, chaque modification y est sauvegardée automatiquement.'
+      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à ce fichier à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
+        : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. « Utiliser un fichier existant » charge son contenu à la place du contenu actuel.`;
 }
 function bindBackup() {
   $('#bkChoose').addEventListener('click', bkChoose);
@@ -4541,7 +3071,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '32';
+const APP_VERSION = '22';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -4554,7 +3084,7 @@ function bootError(msg) {
   b.innerHTML = '<b>Le Cartouchier n’a pas pu démarrer complètement.</b> ' + esc(msg) +
     '<br>Essayez de recharger avec ⌘ + Maj + R. Si le problème reste, redéposez tous les fichiers du zip complet sur GitHub.';
 }
-window.addEventListener('error', e => /ResizeObserver loop/.test(e.message || '') || bootError(`Erreur : ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+window.addEventListener('error', e => bootError(`Erreur : ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
 async function init() {
   const htmlV = (document.querySelector('meta[name=app-version]') || {}).content;
   if (htmlV !== APP_VERSION) {
@@ -4571,7 +3101,7 @@ async function init() {
       navigator.keyboard.getLayoutMap().then(m => { layoutMap = m; renderGrid(); fillEditor(); }).catch(() => {});
     }
   } catch (e) { /* rien */ }
-  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindFx, bindSideGrips, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }

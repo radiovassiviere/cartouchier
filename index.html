@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="32">
-<link rel="stylesheet" href="app/style.css?v=32">
+<meta name="app-version" content="22">
+<link rel="stylesheet" href="app/style.css?v=22">
 </head>
 <body>
 <header class="top">
@@ -19,7 +19,10 @@
     <button id="leftToggle" class="ibtn" title="Afficher / masquer la liste des sets (panneau de gauche)" aria-label="Liste des sets">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
     </button>
-    <nav id="tabs" class="tabs" aria-label="Sets"></nav>
+    <button id="setTitle" class="set-title" title="Set affiché — cliquer pour afficher / masquer la liste des sets (← → : set précédent / suivant)"><span class="set-dot"></span><span id="setTitleName"></span></button>
+    <button id="addSounds" class="ibtn" title="Ajouter des sons au set affiché (ils prennent les premières cases libres)" aria-label="Ajouter des sons">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+    </button>
   </div>
 
   <section id="onair" class="onair" aria-label="En cours" title="Glissez une cartouche ici pour la mettre en file d'attente après le dernier son lancé, ou sur une pastille pour l'enchaîner après ce son">
@@ -40,9 +43,6 @@
       <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>
     </button>
     <span class="tb-sep"></span>
-    <button id="viewBtn" class="ibtn" title="Liste de lecture : ce set devient une playlist (un son à la fois, précédent / suivant, enchaînement). Recliquer pour revenir au cartouchier." aria-label="Liste de lecture" aria-pressed="false">
-      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path class="fill" d="M3 4.5v3l2.5-1.5zM3 10.5v3l2.5-1.5zM3 16.5v3l2.5-1.5z"/></svg>
-    </button>
     <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
       <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
     </button>
@@ -69,12 +69,6 @@
     <section class="side-sec">
       <h3>Set affiché</h3>
       <label class="row">Nom <input id="setName" type="text" autocomplete="off"></label>
-      <div class="row">Affichage
-        <div class="seg" id="setView" role="group" aria-label="Affichage du set">
-          <button type="button" data-v="grid" title="Cartouchier : grille de cartouches">Grille</button>
-          <button type="button" data-v="list" title="Liste de lecture : playlist, un son à la fois">Liste</button>
-        </div>
-      </div>
       <div class="row pair">
         <label>Colonnes <input id="setCols" type="number" min="1" max="16"></label>
         <label>Lignes <input id="setRows" type="number" min="1" max="16"></label>
@@ -88,11 +82,9 @@
       </div>
     </section>
   </aside>
-  <div id="leftGrip" class="side-grip left" role="separator" aria-orientation="vertical" aria-label="Redimensionner le panneau des sets" title="Glisser pour élargir ou réduire le panneau (double-clic : largeur d'origine)"><span></span></div>
 
   <main id="grid" class="grid"></main>
 
-  <div id="rightGrip" class="side-grip right" role="separator" aria-orientation="vertical" aria-label="Redimensionner le panneau des réglages" title="Glisser pour élargir ou réduire le panneau (double-clic : largeur d'origine)"><span></span></div>
   <!-- Panneau droit : réglages du son -->
   <aside id="right" class="side right" aria-label="Réglages du son">
     <div class="side-head">
@@ -115,7 +107,6 @@
 
       <div class="ed-tabs" role="tablist">
         <button type="button" data-tab="play" role="tab">Écoute</button>
-        <button type="button" data-tab="fx" role="tab" id="fxTab">Effets</button>
         <button type="button" data-tab="edit" role="tab">Édition</button>
         <button type="button" data-tab="notes" role="tab" id="notesTab">Notes</button>
       </div>
@@ -134,7 +125,6 @@
           </div>
           <div class="wave lswave"><canvas id="lsWave"></canvas></div>
           <div class="ls-foot"><span id="lsCur"></span><span id="lsRem"></span></div>
-          <p class="hint" id="silInfo" hidden></p>
           <p class="hint">Cliquez sur la forme d'onde pour placer le curseur, avant ou pendant la lecture. La forme d'onde montre le niveau après volume et normalisation (en rouge : au-delà de 0 dBFS).</p>
         </section>
         <section class="side-sec">
@@ -181,63 +171,9 @@
           </div>
           <label class="row">Fondu d'entrée <input id="edFadeIn" type="number" min="0" max="30" step="0.1"> s</label>
         </section>
-      </div>
-
-      <!-- Onglet Effets -->
-      <div data-pane="fx" hidden>
         <section class="side-sec">
-          <div class="fx-bar">
-            <button type="button" id="fxPlay" class="ibtn play" title="Écouter / arrêter (sortie choisie dans l'onglet Écoute)" aria-label="Écouter ou arrêter">
-              <svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>
-            </button>
-            <button type="button" id="fxAB" class="btn small" title="Comparer : contourne tous les effets de ce son le temps de l'écoute, pour entendre la différence. Se désactive en quittant ce son.">A/B</button>
-            <select id="fxPreset" title="Préréglages de chaîne complète (EQ + compresseur + limiteur)"></select>
-          </div>
-          <div class="fx-chain" id="fxChain" role="tablist" aria-label="Modules d'effets"></div>
-          <div class="fx-tools">
-            <button type="button" id="fxSave" class="btn tiny" title="Enregistrer les réglages d'effets de ce son comme préréglage">Enregistrer…</button>
-            <button type="button" id="fxDel" class="btn tiny" title="Supprimer ce préréglage personnel">Supprimer</button>
-            <span class="spacer"></span>
-            <button type="button" id="fxCopy" class="btn tiny" title="Copier les effets de ce son">Copier</button>
-            <button type="button" id="fxPaste" class="btn tiny" title="Coller les effets copiés sur ce son (ou sur toute la sélection)">Coller</button>
-          </div>
-          <div class="fx-save" id="fxSaveRow" hidden>
-            <input type="text" id="fxSaveName" placeholder="Nom du préréglage" autocomplete="off">
-            <button type="button" id="fxSaveOk" class="btn small primary">OK</button>
-            <button type="button" id="fxSaveNo" class="btn small">Annuler</button>
-          </div>
-        </section>
-
-        <section class="side-sec fx-mod" data-mod="eq">
-          <div class="fx-mod-head">
-            <h3 class="h-check"><label><input type="checkbox" id="eqOn"> Égaliseur</label></h3>
-            <select id="eqPreset" title="Préréglages d'égaliseur"></select>
-          </div>
-          <div id="eqBody">
-            <div class="fx-graph eq"><canvas id="eqCanvas"></canvas></div>
-            <p class="hint" id="eqHint">Faites glisser les points : horizontalement la fréquence, verticalement le gain. Molette (ou réglage Q) : largeur. Double-clic sur un point : l'activer ou le couper.</p>
-            <div class="eq-bands" id="eqBands"></div>
-            <div class="eq-band" id="eqBand">
-              <div class="row">
-                <label class="check-inline"><input type="checkbox" id="ebOn"> <b id="ebNum"></b></label>
-                <select id="ebType"></select>
-              </div>
-              <label class="row slider">Fréquence <input id="ebFreq" type="range" min="0" max="1000" step="1"><output id="ebFreqOut"></output></label>
-              <label class="row slider" id="ebGainRow">Gain <input id="ebGain" type="range" min="-18" max="18" step="0.5"><output id="ebGainOut"></output></label>
-              <label class="row slider" id="ebQRow">Largeur (Q) <input id="ebQ" type="range" min="0" max="1000" step="1"><output id="ebQOut"></output></label>
-              <div class="row" id="ebSlopeRow"><span>Pente</span>
-                <div class="seg" id="ebSlope" role="group" aria-label="Pente"><button type="button" data-v="12">12 dB/oct</button><button type="button" data-v="24">24 dB/oct</button></div>
-              </div>
-            </div>
-            <div class="row"><button type="button" id="eqReset" class="btn tiny">Remettre à plat</button></div>
-          </div>
-        </section>
-
-        <section class="side-sec fx-mod" data-mod="comp" hidden>
-          <div class="fx-mod-head"><h3 class="h-check"><label><input type="checkbox" id="cOn"> Compresseur</label></h3></div>
+          <h3 class="h-check"><label><input type="checkbox" id="cOn"> Compression</label></h3>
           <div id="compBody">
-            <div class="fx-graph dyn"><canvas id="cCurve"></canvas></div>
-            <p class="hint">En gris : niveau d'entrée · en vert : réduction de gain. Faites glisser la ligne pour régler le seuil.</p>
             <label class="row">Préréglage
               <select id="cPreset">
                 <option value="">Personnalisé</option>
@@ -253,17 +189,6 @@
             <label class="row slider">Relâchement <input id="cRel" type="range" min="10" max="1000" step="10"><output id="cRelOut"></output></label>
             <label class="row slider">Compensation <input id="cMake" type="range" min="0" max="24" step="0.5"><output id="cMakeOut"></output></label>
             <div class="row meter-row"><span>Réduction</span><div class="meter"><i id="cMeter"></i></div><output id="cRedOut">—</output></div>
-          </div>
-        </section>
-
-        <section class="side-sec fx-mod" data-mod="lim" hidden>
-          <div class="fx-mod-head"><h3 class="h-check"><label><input type="checkbox" id="lOn"> Limiteur</label></h3></div>
-          <div id="limBody">
-            <p class="hint">Toujours en fin de chaîne, après le volume : le son ne dépasse jamais le plafond.</p>
-            <label class="row slider">Gain d'entrée <input id="lDrive" type="range" min="0" max="12" step="0.5"><output id="lDriveOut"></output></label>
-            <label class="row slider">Plafond <input id="lCeil" type="range" min="-12" max="0" step="0.1"><output id="lCeilOut"></output></label>
-            <label class="row slider">Relâchement <input id="lRel" type="range" min="10" max="1000" step="10"><output id="lRelOut"></output></label>
-            <div class="row meter-row"><span>Réduction</span><div class="meter"><i id="lMeter"></i></div><output id="lRedOut">—</output></div>
           </div>
         </section>
       </div>
@@ -367,18 +292,6 @@
     <label class="row">Fondu enchaîné de la file d'attente <input id="xfade" type="number" min="0" max="20" step="0.1"> s</label>
     <p class="hint">0 s : les sons de la file s'enchaînent sans blanc et sans chevauchement. Au-delà, ils se croisent en fondu (⤫ dans la zone En cours).</p>
     <label class="row">Décompte en rouge sous <input id="endWarn" type="number" min="0" max="120" step="1"> s de la fin</label>
-    <h3>Lecture</h3>
-    <label class="row check"><input type="checkbox" id="skipSil"> Sauter le silence au début des sons : la lecture démarre à l'arrivée réelle du son</label>
-    <label class="row">Seuil de silence
-      <select id="silDb">
-        <option value="-70">−70 dB (très sensible)</option>
-        <option value="-60">−60 dB</option>
-        <option value="-50">−50 dB (conseillé)</option>
-        <option value="-40">−40 dB</option>
-        <option value="-30">−30 dB (souffle, bruit de fond)</option>
-      </select>
-    </label>
-    <p class="hint">Les fichiers ne sont pas modifiés. Le silence ignoré apparaît hachuré sur la forme d'onde de l'onglet Écoute, et les durées affichées en tiennent compte.</p>
     <h3>Apparence</h3>
     <div class="theme-row">
       <select id="themeSel" aria-label="Thème"></select>
@@ -404,14 +317,14 @@
     <p class="hint" id="outHint"></p>
     <h3>Sauvegarde</h3>
     <div class="bk-box">
-      <div class="row"><span>Dossier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
+      <div class="row"><span>Fichier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
       <div class="row">
-        <button type="button" id="bkChoose" class="btn small" title="Choisir un dossier vide où le Cartouchier se sauvegarde en continu (réglages + sons en fichiers audio)">Choisir un dossier…</button>
-        <button type="button" id="bkOpen" class="btn small" title="Reprendre un dossier de sauvegarde déjà créé (par exemple sur un autre ordinateur) : son contenu est chargé à la place du contenu actuel, puis il est tenu à jour">Reprendre une sauvegarde existante…</button>
+        <button type="button" id="bkChoose" class="btn small" title="Choisir le dossier et le nom du fichier où le Cartouchier se sauvegarde en continu">Choisir l'emplacement…</button>
+        <button type="button" id="bkOpen" class="btn small" title="Reprendre un fichier de sauvegarde déjà créé : son contenu est chargé, puis il est tenu à jour">Utiliser un fichier existant…</button>
         <button type="button" id="bkAuth" class="btn small primary" hidden>Autoriser l'accès</button>
         <button type="button" id="bkNow" class="btn small" hidden>Sauvegarder maintenant</button>
-        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu de la sauvegarde à la place du contenu actuel">Restaurer depuis la sauvegarde</button>
-        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder à cet endroit (rien n'est effacé)">Arrêter</button>
+        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu du fichier de sauvegarde à la place du contenu actuel">Restaurer depuis ce fichier</button>
+        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder dans ce fichier (le fichier n'est pas effacé)">Arrêter</button>
       </div>
       <p class="hint" id="bkHint"></p>
     </div>
@@ -425,7 +338,6 @@
       <li>Les 4 premières lignes de la grille : rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; lignes 5 à 8 : les mêmes touches avec <kbd>⌥</kbd></li>
       <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
       <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
-      <li>Liste de lecture : <kbd>Espace</kbd> son suivant · <kbd>Entrée</kbd> lancer le son sélectionné · <kbd>↑</kbd> <kbd>↓</kbd> sélectionner · clic sur une ligne : la lancer (ou l'arrêter) · clic sur la pastille : marquer joué / non joué · glisser une ligne : changer l'ordre</li>
       <li>Glisser une cartouche : la déplacer (échange avec une case pleine) · avec <kbd>⌥</kbd> : la copier · sur un set : l'y copier (avec <kbd>⌘</kbd> : l'y déplacer)</li>
       <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
       <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
@@ -439,6 +351,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=32"></script>
+<script src="app/app.js?v=22"></script>
 </body>
 </html>
