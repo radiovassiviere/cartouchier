@@ -3068,7 +3068,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '24';
+const APP_VERSION = '25';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

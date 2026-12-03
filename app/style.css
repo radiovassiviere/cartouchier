@@ -392,7 +392,8 @@ body.editing .grid { outline: 2px dashed rgba(62,139,255,.35); outline-offset: -
   padding: 5px 12px; font-size: 12px; color: var(--mute);
   border-top: 1px solid var(--line); background: var(--panel);
 }
-.status { align-items: center; justify-content: flex-start; gap: 10px; padding-left: 8px; }
+.status { align-items: center; justify-content: flex-start; gap: 10px; padding-right: 8px; }
+.status #addSounds { order: 2; margin-left: auto; }
 .ibtn.xs { width: 24px; height: 24px; border-radius: 6px; }
 .ibtn.xs svg { width: 14px; height: 14px; }
 .status .hints { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
