@@ -1239,6 +1239,8 @@ function renderGrid() {
   grid.style.setProperty('--cols', s.cols);
   grid.style.setProperty('--rows', s.rows);
   const n = cellCount(s);
+  const keep = holdLayout;  // reconstruit juste après un dépôt : on part de la géométrie du glisser
+  holdLayout = false;
   grid.classList.toggle('dense', n > 36);
   grid.classList.toggle('xdense', n > 80);
   grid.innerHTML = '';
@@ -1254,47 +1256,119 @@ function renderGrid() {
   for (let i = 0; i < tileEls.length; i++) renderTile(i);
   layoutBusy = false;
   layoutRows();
+  holdLayout = keep;
 }
-// Lignes vides masquées (sauf pendant un glisser-déposer) ; la hauteur des lignes s'adapte
-let layoutBusy = false;
+// Grille façon Farrago :
+// · au repos, seul le rectangle des sons (depuis le coin haut-gauche) est affiché ; les cases vides
+//   y sont invisibles ; les tuiles remplissent la largeur, hauteur fixe sauf s'il y a trop de lignes ;
+// · pendant un glisser-déposer, la grille s'étend d'une ligne et d'une colonne au-delà de la case
+//   survolée (en pousser le bord l'agrandit pas à pas, revenir la rétrécit) ; tout s'anime en douceur.
+let layoutBusy = false, holdLayout = false;
 const showAllRows = () => document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
+let gridHover = null;   // { r, c } case survolée pendant un glisser
+let gridGeo = null;     // géométrie affichée
+let growAt = 0, growT = 0, growPt = null, dragPt = null;
+const GROW_MS = 280;
+function gridMetrics(nR, nC) {
+  const gap = parseFloat(getComputedStyle(grid).getPropertyValue('--gap')) || 10;
+  const W = grid.clientWidth - 2 * gap, H = grid.clientHeight - 2 * gap;
+  const colW = Math.max(24, (W - gap * (nC - 1)) / nC);
+  const base = clamp((H - 2 * gap) / 3, 96, 240);               // hauteur « naturelle » d'une tuile
+  const rowH = Math.max(28, Math.min(base, (H - gap * (nR - 1)) / nR));
+  return { gap, colW, rowH };
+}
+function cellRect(g, r, c) { return { left: g.gap + c * (g.colW + g.gap), top: g.gap + r * (g.rowH + g.gap), width: g.colW, height: g.rowH }; }
+// case de la grille sous le pointeur (d'après la géométrie affichée)
+function cellAt(x, y) {
+  if (!gridGeo || isList()) return null;
+  const b = grid.getBoundingClientRect();
+  if (x < b.left || x > b.right || y < b.top || y > b.bottom) return null;
+  const s = curSet(), g = gridGeo;
+  const c = clamp(Math.floor((x - b.left - g.gap / 2) / (g.colW + g.gap)), 0, s.cols - 1);
+  const r = clamp(Math.floor((y - b.top - g.gap / 2) / (g.rowH + g.gap)), 0, s.rows - 1);
+  return { r, c };
+}
 function layoutRows() {
   if (isList()) { redrawTileWaves(); return; }
-  if (layoutBusy || !tileEls.length) return;
-  const s = curSet(), cols = s.cols, rows = s.rows, all = showAllRows();
-  let vis = [];
-  for (let r = 0; r < rows; r++) {
-    if (all) { vis.push(r); continue; }
-    for (let c = 0; c < cols; c++) if (tileAt(r * cols + c)) { vis.push(r); break; }
+  if (layoutBusy || holdLayout || !tileEls.length) return;
+  const s = curSet(), cols = s.cols, rows = s.rows, live = showAllRows();
+  let mr = -1, mc = -1;
+  for (let i = 0; i < tileEls.length; i++) {
+    if (!tileAt(i) && !(dragView && dragView.dest.has(i))) continue;
+    mr = Math.max(mr, Math.floor(i / cols)); mc = Math.max(mc, i % cols);
   }
-  if (!vis.length) vis = [...Array(rows).keys()];          // set vide : toute la grille
-  // Colonnes vides sur les bords masquées : les tuiles s'élargissent d'autant
-  // (les colonnes vides entre deux sons restent, pour garder les regroupements)
-  let c0 = 0, c1 = cols - 1;
-  if (!all) {
-    const used = c => { for (let r = 0; r < rows; r++) if (tileAt(r * cols + c)) return true; return false; };
-    while (c0 < c1 && !used(c0)) c0++;
-    while (c1 > c0 && !used(c1)) c1--;
-    if (!used(c0)) { c0 = 0; c1 = cols - 1; }               // set vide : toute la grille
-  }
-  const nCols = c1 - c0 + 1;
-  const set = new Set(vis);
+  let nR, nC;
+  if (live) {
+    if (gridHover) { mr = Math.max(mr, gridHover.r); mc = Math.max(mc, gridHover.c); }
+    nR = Math.min(rows, Math.max(mr, 0) + 2);
+    nC = Math.min(cols, Math.max(mc, 0) + 2);
+  } else if (mr < 0) { nR = Math.min(rows, 2); nC = Math.min(cols, 4); }   // set vide : quelques cases
+  else { nR = mr + 1; nC = mc + 1; }
+  // pendant un glisser, la grille grandit pas à pas, et seulement si le pointeur bouge
+  // (sinon, les cases rétrécissant sous un pointeur immobile, elle s'emballerait)
+  const prev = gridGeo;
+  const sameCtx = prev && prev.setId === s.id && prev.els === tileEls;
+  if (live && prev && prev.live && prev.setId === s.id && (nR > prev.nR || nC > prev.nC)) {
+    const moved = !growPt || !dragPt || Math.hypot(dragPt.x - growPt.x, dragPt.y - growPt.y) > 12;
+    const wait = GROW_MS - (performance.now() - growAt);
+    if (!moved || wait > 0) {
+      nR = Math.min(nR, prev.nR); nC = Math.min(nC, prev.nC);
+      if (moved && !growT) growT = setTimeout(() => { growT = 0; layoutRows(); }, wait);
+    } else {
+      nR = Math.min(nR, prev.nR + 1); nC = Math.min(nC, prev.nC + 1);
+      growPt = dragPt;
+    }
+  } else if (live && (!prev || !prev.live)) growPt = dragPt;
+  if (!prev || prev.nR !== nR || prev.nC !== nC) growAt = performance.now();
+  const g = gridMetrics(nR, nC);
+  const geo = Object.assign({ nR, nC, live, setId: s.id, els: tileEls }, g);
+  // nouvelles cases (grille reconstruite) : elles partent de leur ancienne place pour s'animer
+  const fresh = tileEls.filter(el => !el._placed);
+  if (fresh.length) {
+    const from = prev && prev.setId === s.id ? prev : null;
+    grid.classList.add('no-anim');
+    for (const el of fresh) {
+      const i = +el.dataset.i, r = Math.floor(i / cols), c = i % cols;
+      const q = cellRect(from || g, r, c);
+      Object.assign(el.style, { left: q.left + 'px', top: q.top + 'px', width: q.width + 'px', height: q.height + 'px' });
+      el._placed = true;
+    }
+    void grid.offsetWidth;
+    if (from) grid.classList.remove('no-anim');
+  } else if (sameCtx) grid.classList.remove('no-anim');
+  // pendant un glisser : une ligne / colonne de plus est posée au-delà du bord (à moitié visible)
+  const xR = live && nR < rows ? nR + 1 : nR, xC = live && nC < cols ? nC + 1 : nC;
   tileEls.forEach((el, i) => {
-    const c = i % cols;
-    el.classList.toggle('row-hidden', !set.has(Math.floor(i / cols)) || c < c0 || c > c1);
+    const r = Math.floor(i / cols), c = i % cols;
+    const hide = r >= xR || c >= xC;
+    el.classList.toggle('row-hidden', hide);
+    if (hide) return;
+    const q = cellRect(g, r, c);
+    const st = el.style;
+    if (st.left !== q.left + 'px') st.left = q.left + 'px';
+    if (st.top !== q.top + 'px') st.top = q.top + 'px';
+    if (st.width !== q.width + 'px') st.width = q.width + 'px';
+    if (st.height !== q.height + 'px') st.height = q.height + 'px';
   });
-  grid.style.setProperty('--cols', nCols);
-  grid.classList.toggle('dense', nCols * vis.length > 36);
-  grid.classList.toggle('xdense', nCols * vis.length > 80);
-  const cs = getComputedStyle(grid);
-  const gap = parseFloat(cs.rowGap) || 10;
-  const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const colW = (W - gap * (nCols - 1)) / nCols;
-  const fit = (H - gap * (vis.length - 1)) / vis.length;
-  const rowH = Math.max(28, Math.min(fit, colW * 1.3));    // les tuiles grandissent sans s'étirer à l'excès
-  grid.style.gridTemplateRows = `repeat(${vis.length}, ${Math.floor(rowH)}px)`;
+  if (fresh.length && !(prev && prev.setId === s.id)) requestAnimationFrame(() => grid.classList.remove('no-anim'));
+  grid.style.setProperty('--cols', nC);
+  grid.classList.toggle('dense', nC * nR > 36);
+  grid.classList.toggle('xdense', nC * nR > 80);
+  gridGeo = geo;
+  ghostFit();
   redrawTileWaves();
+  clearTimeout(layoutRows._wf); layoutRows._wf = setTimeout(redrawTileWaves, 260);
+}
+// le fantôme prend la taille des cases affichées (il rétrécit quand la grille s'agrandit)
+function ghostFit() {
+  if (!ghost || !press || !gridGeo || isList()) return;
+  const g = gridGeo;
+  for (const c of ghost.children) {
+    if (c._dr == null) continue;
+    Object.assign(c.style, { left: c._dc * (g.colW + g.gap) + 'px', top: c._dr * (g.rowH + g.gap) + 'px', width: g.colW + 'px', height: g.rowH + 'px' });
+  }
+  if (press.fx != null) { press.dx = press.fx * g.colW; press.dy = press.fy * g.rowH; }
+  if (press.lastX != null) ghost.style.transform = `translate(${press.lastX - press.dx}px, ${press.lastY - press.dy}px)`;
 }
 function refreshTile(id) { const i = slotOf(id); if (i >= 0) renderTile(i); }
 function tileFlags(t) {
@@ -1901,6 +1975,7 @@ function startDrag() {
   if (press.holdStarted) releaseHold(press.tile);
   const r = press.el.getBoundingClientRect();
   press.dx = press.x - r.left; press.dy = press.y - r.top;
+  press.fx = press.dx / r.width; press.fy = press.dy / r.height;
   // glisser une cartouche sélectionnée emporte toute la sélection
   press.group = picked.has(press.tile.id) && picked.size > 1 ? pickedSlots() : null;
   const slots = press.group || [press.slot];
@@ -1914,6 +1989,7 @@ function startDrag() {
     const c = el.cloneNode(true);
     c.classList.remove('selected', 'over', 'playing', 'fading', 'paused', 'picked');
     Object.assign(c.style, { position: 'absolute', left: (rr.left - r.left) + 'px', top: (rr.top - r.top) + 'px', width: rr.width + 'px', height: rr.height + 'px', margin: 0 });
+    if (!isList()) { const cols = curSet().cols; c._dr = Math.floor(i / cols) - Math.floor(press.slot / cols); c._dc = (i % cols) - (press.slot % cols); }
     const cv = el.querySelector('canvas.wf'), cv2 = c.querySelector('canvas.wf');
     if (cv && cv2) { cv2.width = cv.width; cv2.height = cv.height; try { cv2.getContext('2d').drawImage(cv, 0, 0); } catch (e) { /* rien */ } }
     ghost.appendChild(c);
@@ -1933,6 +2009,8 @@ function sourcesEmptied(slots) {
   return pv;
 }
 function dropTargetAt(x, y) {
+  const cell = showAllRows() ? cellAt(x, y) : null;
+  if (cell) { const t = tileEls[cell.r * curSet().cols + cell.c]; if (t) return t; }
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
   return el.closest('.tile, .set-item, .tab, .pill, #onair');
@@ -1946,8 +2024,14 @@ const insAfter = (el, e) => !el.classList.contains('add') && e.clientY > el.getB
 function clearIns() { grid.querySelectorAll('.ins-before, .ins-after').forEach(x => x.classList.remove('ins-before', 'ins-after')); }
 function moveDrag(e) {
   if (!ghost) return;
+  press.lastX = e.clientX; press.lastY = e.clientY; dragPt = { x: e.clientX, y: e.clientY };
   ghost.style.transform = `translate(${e.clientX - press.dx}px, ${e.clientY - press.dy}px)`;
   const tg = dropTargetAt(e.clientX, e.clientY);
+  if (!isList()) {
+    const h = tg && tg.classList.contains('tile') ? { r: Math.floor(+tg.dataset.i / curSet().cols), c: +tg.dataset.i % curSet().cols } : null;
+    const edge = h && gridGeo && (h.r >= gridGeo.nR - 1 || h.c >= gridGeo.nC - 1);
+    if (edge || !h !== !gridHover || (h && (h.r !== gridHover.r || h.c !== gridHover.c))) { gridHover = h; layoutRows(); }
+  }
   const copy = dragCopies(tg, e);
   ghost.classList.toggle('copy', copy);
   // aperçu en direct : les tuiles visées prennent provisoirement la place de celles qu'on déplace
@@ -1984,12 +2068,17 @@ function endDrag() {
   if (dropEl) dropEl.classList.remove(...OVER_CLS);
   dropEl = null;
   document.body.classList.remove('dragging');
+  gridHover = null;
   if (dragView) setPreview(null);
   else layoutRows();
   press = null;
   suppressClickUntil = performance.now() + 400;  // évite le clic fantôme (sélecteur de fichiers)
 }
 function dropDrag(e) {
+  holdLayout = true;
+  try { dropDragIn(e); } finally { holdLayout = false; layoutRows(); }
+}
+function dropDragIn(e) {
   const p = press;
   const tg = dropTargetAt(e.clientX, e.clientY);
   const copy = dragCopies(tg, e);
@@ -3875,6 +3964,9 @@ function bindUI() {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     if (isList()) { clearIns(); el.classList.add('ins-before'); return; }
+    const hi = +el.dataset.i, hc = curSet().cols;
+    dragPt = { x: e.clientX, y: e.clientY };
+    if (!gridHover || gridHover.r !== Math.floor(hi / hc) || gridHover.c !== hi % hc) { gridHover = { r: Math.floor(hi / hc), c: hi % hc }; layoutRows(); }
     clearOver(el);
     el.classList.add('over');
     el.classList.toggle('over-replace', !el.classList.contains('empty'));
@@ -3890,6 +3982,7 @@ function bindUI() {
     el.classList.remove('over', 'over-replace');
     clearOver(null);
     document.body.classList.remove('filedrag');
+    gridHover = null;
     if (isList()) {
       clearIns();
       const before = el.classList.contains('add') ? null : +el.dataset.i;
@@ -3902,6 +3995,7 @@ function bindUI() {
   const fileDrag = on => {
     if (document.body.classList.contains('filedrag') === on) return;
     document.body.classList.toggle('filedrag', on);
+    if (!on) gridHover = null;
     layoutRows();
   };
   window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) fileDrag(true); });
