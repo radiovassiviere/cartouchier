@@ -282,7 +282,7 @@ body.left-open .side.left, body.right-open .side.right { display: flex; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cols, 6), minmax(var(--col-min, 0px), 1fr));
   grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr));
   gap: var(--gap);
   padding: var(--gap);
@@ -536,8 +536,18 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   .side.right { right: 0; width: min(var(--right-w), 100vw); }
   .status .hints { display: none; }
   .master { display: none; }
-  .top { flex-wrap: wrap; }
-  .onair { order: 3; flex-basis: 100%; }
+  .top { flex-wrap: wrap; align-items: center; }
+  /* le nom du set prend la place libre entre les deux groupes de boutons ; la zone En cours passe dessous, sur toute la largeur */
+  .top-mid { display: contents; }
+  .top-mid .set-title { position: static; transform: none; flex: 1 1 0; align-self: center; justify-content: center; max-width: none; padding: 1px 4px; }
+  .top-mid .onair { order: 3; flex: 1 1 100%; }
+}
+@media (max-width: 600px) {
+  /* téléphone : des cartouches lisibles, la grille défile latéralement si elle a beaucoup de colonnes */
+  .grid { --col-min: 84px; overflow-x: auto; }
+  .tb { gap: 4px; }
+  .tb .ibtn { width: 36px; height: 36px; }
+  .tb-sep { display: none; }
 }
 @media (max-width: 600px) {
   :root { --gap: 6px; }

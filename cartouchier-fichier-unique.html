@@ -9,7 +9,7 @@
 <title>Cartouchier</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=" type="image/svg+xml">
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=">
-<meta name="app-version" content="23">
+<meta name="app-version" content="24">
 <style>
 /*
 VOICE  : console de studio radio, sobre et lisible à distance, en direct
@@ -295,7 +295,7 @@ body.left-open .side.left, body.right-open .side.right { display: flex; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cols, 6), minmax(var(--col-min, 0px), 1fr));
   grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr));
   gap: var(--gap);
   padding: var(--gap);
@@ -549,8 +549,18 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   .side.right { right: 0; width: min(var(--right-w), 100vw); }
   .status .hints { display: none; }
   .master { display: none; }
-  .top { flex-wrap: wrap; }
-  .onair { order: 3; flex-basis: 100%; }
+  .top { flex-wrap: wrap; align-items: center; }
+  /* le nom du set prend la place libre entre les deux groupes de boutons ; la zone En cours passe dessous, sur toute la largeur */
+  .top-mid { display: contents; }
+  .top-mid .set-title { position: static; transform: none; flex: 1 1 0; align-self: center; justify-content: center; max-width: none; padding: 1px 4px; }
+  .top-mid .onair { order: 3; flex: 1 1 100%; }
+}
+@media (max-width: 600px) {
+  /* téléphone : des cartouches lisibles, la grille défile latéralement si elle a beaucoup de colonnes */
+  .grid { --col-min: 84px; overflow-x: auto; }
+  .tb { gap: 4px; }
+  .tb .ibtn { width: 36px; height: 36px; }
+  .tb-sep { display: none; }
 }
 @media (max-width: 600px) {
   :root { --gap: 6px; }
@@ -2052,7 +2062,7 @@ function layoutRows() {
   const gap = parseFloat(cs.rowGap) || 10;
   const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const colW = (W - gap * (cols - 1)) / cols;
+  const colW = Math.max((W - gap * (cols - 1)) / cols, parseFloat(cs.getPropertyValue('--col-min')) || 0);
   const fit = (H - gap * (vis.length - 1)) / vis.length;
   const rowH = Math.max(28, Math.min(fit, colW * 1.3));    // les tuiles grandissent sans s'étirer à l'excès
   grid.style.gridTemplateRows = `repeat(${vis.length}, ${Math.floor(rowH)}px)`;
@@ -4307,7 +4317,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '23';
+const APP_VERSION = '24';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

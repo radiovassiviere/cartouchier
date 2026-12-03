@@ -813,7 +813,7 @@ function layoutRows() {
   const gap = parseFloat(cs.rowGap) || 10;
   const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const colW = (W - gap * (cols - 1)) / cols;
+  const colW = Math.max((W - gap * (cols - 1)) / cols, parseFloat(cs.getPropertyValue('--col-min')) || 0);
   const fit = (H - gap * (vis.length - 1)) / vis.length;
   const rowH = Math.max(28, Math.min(fit, colW * 1.3));    // les tuiles grandissent sans s'étirer à l'excès
   grid.style.gridTemplateRows = `repeat(${vis.length}, ${Math.floor(rowH)}px)`;
@@ -3068,7 +3068,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '23';
+const APP_VERSION = '24';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
