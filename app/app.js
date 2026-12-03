@@ -990,10 +990,7 @@ function updateStatus() {
   txt = parts.join(' · ');
   el.textContent = txt;
   el.classList.toggle('warn', parts.length > 0);
-  // la barre du bas n'apparaît que s'il y a quelque chose à signaler
-  const foot = document.querySelector('footer.status');
-  const bkEl = $('#bkStat');
-  if (foot) foot.hidden = !txt && (!bkEl || bkEl.hidden);
+  // la barre du bas reste affichée (elle porte le bouton ＋)
 }
 function frame() {
   tickQueues();
@@ -3071,7 +3068,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '22';
+const APP_VERSION = '23';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
