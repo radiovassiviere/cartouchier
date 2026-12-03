@@ -4541,7 +4541,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '31';
+const APP_VERSION = '32';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
