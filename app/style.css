@@ -1208,3 +1208,24 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
 #ebSlope { flex: 1; }
 @media (max-width: 560px) { .fx-graph { height: 180px; } .fx-card .st { display: none; } }
 
+
+/* ---- Horloge de studio (LED rouges, secondes sur le cercle) ---- */
+:root { --clock: #ff2a1f; --clock-face: #0a0a0a; }
+.clock {
+  flex: none; align-self: center; padding: 0; border: 0; background: none; cursor: pointer;
+  height: clamp(60px, calc(var(--onair-h) + 22px), 210px); aspect-ratio: 1;
+  margin: -3px 0 -6px 2px; border-radius: 9px;
+}
+.clock[hidden] { display: none; }
+.clock svg { display: block; width: 100%; height: 100%; }
+.clock .frame { fill: var(--clock-face); stroke: color-mix(in srgb, var(--clock-face) 70%, #888); stroke-width: 2; }
+.clock .sd { fill: color-mix(in srgb, var(--clock-face) 78%, #fff); }
+.clock .sd.on { fill: var(--clock); }
+.clock .seg7 { fill: var(--clock); }
+.clock .seg7.off { fill: color-mix(in srgb, var(--clock-face) 95%, var(--clock)); }
+.clock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clock.unsync .sd.on { opacity: .8; }
+.clock-man { display: flex; flex-direction: column; gap: 8px; }
+.clock-man[hidden], #clockAuto[hidden] { display: none; }
+#clockTime { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .clock { height: 56px; } }

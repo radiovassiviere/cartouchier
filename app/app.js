@@ -197,13 +197,16 @@ function newTile(slot, cols) {
   };
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
+// Horloge : affichage, mode de réglage, écarts (ms) par rapport à l'horloge de l'appareil
+function defaultClock() { return { show: true, mode: 'auto', netOffset: 0, netAcc: null, netAt: 0, manOffset: 0 }; }
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
-  fxPresets: [], skipSilence: false, silenceDb: -50,
+  fxPresets: [], skipSilence: false, silenceDb: -50, clock: defaultClock(),
   outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' },
 };
 function normalize(s) {
   const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], skipSilence: false, silenceDb: -50, outputId: '', cueOutputId: '' }, s);
+  out.clock = Object.assign(defaultClock(), s.clock || {});
   out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' }, s.ui || {});
   if (!Array.isArray(out.fxPresets)) out.fxPresets = [];
   out.shortcuts = normalizeShortcuts(s.shortcuts);
@@ -1888,6 +1891,7 @@ function frame() {
       if (i >= 0 && i < n && tileAt(i)) updateProgress(i, tileAt(i));
     }
     updatePills();
+    clockFrame();
     if (edId) editorFrame();
   } catch (e) {
     if (performance.now() - frameErrAt > 5000) { frameErrAt = performance.now(); console.error(e); }
@@ -4016,6 +4020,7 @@ function openSettings(tab) {
     () => { Promise.resolve(fillOutputs()).catch(e => console.warn(e)); },
     () => { Promise.resolve(storageHint()).catch(e => console.warn(e)); },
     fillShortcuts,
+    fillClockUI,
     () => setSettingsTab(tab || state.ui.stTab || 'look'),
     () => { $('#saveTick').textContent = ''; $('#saveTick').className = 'save-tick'; stPending = null; },
   ];
@@ -5041,9 +5046,11 @@ const THEME_GROUPS = [
     ['keyStyle', 'Style', 'select', [['frame', 'Encadré'], ['solid', 'Pastille pleine'], ['text', 'Texte seul'], ['none', 'Masqué']]],
     ['keySize', 'Taille', 'select', [['s', 'Petite'], ['m', 'Moyenne'], ['l', 'Grande']]],
     ['key-ink', 'Couleur du raccourci'], ['key-bg', 'Fond du raccourci'] ] },
+  { title: 'Horloge', items: [
+    ['clock', 'Chiffres et secondes allumées'], ['clock-face', 'Fond de l’horloge'] ] },
 ];
 const THEME_KEYS = THEME_GROUPS.flatMap(g => g.items).filter(x => !x[2]).map(x => [x[0], x[1]]);
-const THEME_DEFAULTS = { 'key-ink': '#ffffff', 'key-bg': '#000000', 'tile-ink': '#ffffff', keyStyle: 'frame', keySize: 'm' };
+const THEME_DEFAULTS = { clock: '#ff2a1f', 'clock-face': '#0a0a0a', 'key-ink': '#ffffff', 'key-bg': '#000000', 'tile-ink': '#ffffff', keyStyle: 'frame', keySize: 'm' };
 const THEMES = {
   studio:    { name: 'Studio (par défaut)', scheme: 'dark', mix: 30, v: { bg: '#121316', panel: '#1b1d22', panel2: '#24272e', line: '#2f333b', ink: '#eceef2', mute: '#9aa0ab', field: '#0f1013', well: '#0b0c0e', 'tile-base': '#17181c', 'pill-base': '#101114', accent: '#3e8bff', green: '#46d17a', red: '#e5484d', amber: '#f5a524' } },
   nuit:      { name: 'Nuit noire', scheme: 'dark', mix: 28, v: { bg: '#000000', panel: '#0b0b0d', panel2: '#17171a', line: '#26262b', ink: '#f5f5f7', mute: '#8d8d96', field: '#0b0b0d', well: '#000000', 'tile-base': '#0a0a0b', 'pill-base': '#050506', accent: '#5b8cff', green: '#3ee07a', red: '#ff4d4f', amber: '#ffb020' } },
@@ -5203,7 +5210,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '36';
+const APP_VERSION = '39';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -5228,6 +5235,234 @@ function runtimeError(msg) {
 }
 window.addEventListener('error', e => runtimeError(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
 window.addEventListener('unhandledrejection', e => { const r = e.reason; if (r && r.name === 'AbortError') return; console.warn(r); });
+
+// ---------- Horloge de studio ----------
+// Cadran carré, heures:minutes en chiffres à 7 segments, 60 points sur le cercle
+// qui s'allument une à une avec les secondes (remis à zéro à chaque minute).
+// Heure : celle de l'appareil corrigée d'un écart, mesuré sur le réseau (automatique)
+// ou réglé à la main (manuel).
+const SEG7 = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+const clk = { el: null, dots: [], digits: [], colon: [], last: -1, syncing: false, timer: 0, err: '' };
+const clockOffset = () => { const c = state.clock || {}; return c.mode === 'manual' ? (+c.manOffset || 0) : (+c.netOffset || 0); };
+const clockNow = () => Date.now() + clockOffset();
+function seg7Paths(x0, y0) {
+  const w = 26, h = 50, t = 5.6, g = 0.9, ht = t / 2;
+  const H = (cy, x1, x2) => `${x1},${cy} ${x1 + ht},${cy - ht} ${x2 - ht},${cy - ht} ${x2},${cy} ${x2 - ht},${cy + ht} ${x1 + ht},${cy + ht}`;
+  const V = (cx, y1, y2) => `${cx},${y1} ${cx + ht},${y1 + ht} ${cx + ht},${y2 - ht} ${cx},${y2} ${cx - ht},${y2 - ht} ${cx - ht},${y1 + ht}`;
+  const L = ht, R = w - ht, T = ht, M = h / 2, B = h - ht;
+  const segs = {
+    a: H(T, L + g, R - g), g: H(M, L + g, R - g), d: H(B, L + g, R - g),
+    f: V(L, T + g, M - g), b: V(R, T + g, M - g), e: V(L, M + g, B - g), c: V(R, M + g, B - g),
+  };
+  return Object.entries(segs).map(([k, pts]) => `<polygon class="seg7 off" data-s="${k}" points="${pts}" transform="translate(${x0} ${y0})"/>`).join('');
+}
+function buildClock() {
+  const el = $('#clock');
+  if (!el) return;
+  let dots = '';
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
+    dots += `<circle class="sd" cx="${(100 + 83 * Math.cos(a)).toFixed(2)}" cy="${(100 + 83 * Math.sin(a)).toFixed(2)}" r="3.3"/>`;
+  }
+  const xs = [31, 62, 112, 143], y = 75;
+  el.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs><filter id="clkGlow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <rect class="frame" x="1" y="1" width="198" height="198" rx="12"/>
+    <g class="dots" filter="url(#clkGlow)">${dots}</g>
+    <g class="digits" filter="url(#clkGlow)" transform="translate(100 100) scale(.9) translate(-100 -100) skewX(-6) translate(10.5 0)">
+      ${xs.map((x, i) => `<g data-d="${i}">${seg7Paths(x, y)}</g>`).join('')}
+      <circle class="seg7 colon" cx="100" cy="88" r="3.4"/><circle class="seg7 colon" cx="97.5" cy="112" r="3.4"/>
+    </g></svg>`;
+  clk.el = el;
+  clk.dots = [...el.querySelectorAll('.sd')];
+  clk.digits = [...el.querySelectorAll('[data-d]')].map(g => Object.fromEntries([...g.querySelectorAll('[data-s]')].map(p => [p.dataset.s, p])));
+  clk.last = -1;
+}
+function clockFrame(force) {
+  if (!clk.el || clk.el.hidden) return;
+  const now = clockNow();
+  const sec = Math.floor(now / 1000);
+  if (sec === clk.last && !force) return;
+  clk.last = sec;
+  const d = new Date(now);
+  const s = d.getSeconds();
+  for (let i = 0; i < 60; i++) clk.dots[i].classList.toggle('on', i <= s);
+  const hh = d.getHours(), mm = d.getMinutes();
+  const txt = [hh < 10 ? null : Math.floor(hh / 10), hh % 10, Math.floor(mm / 10), mm % 10];
+  txt.forEach((n, i) => {
+    const on = n == null ? '' : SEG7[n];
+    for (const [k, p] of Object.entries(clk.digits[i])) p.classList.toggle('off', !on.includes(k));
+  });
+  const p2 = n => String(n).padStart(2, '0');
+  clk.el.setAttribute('aria-label', `Horloge : ${p2(hh)} h ${p2(mm)} min ${p2(s)} s`);
+}
+function applyClock() {
+  const c = state.clock;
+  if (!clk.el) buildClock();
+  if (!clk.el) return;
+  clk.el.hidden = !c.show;
+  clk.el.classList.toggle('unsync', c.mode === 'auto' && !c.netAt);
+  clockFrame(true);
+}
+// --- Synchronisation sur le réseau ---
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchTimeout(url, opts, ms) {
+  const ac = new AbortController();
+  const id = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(url, Object.assign({ signal: ac.signal }, opts)); } finally { clearTimeout(id); }
+}
+// 1) En-tête Date du serveur qui héberge l'appli (même origine) : précise à la seconde,
+//    affinée en croisant plusieurs mesures prises à des instants différents de la seconde.
+async function syncFromOrigin() {
+  if (!location.protocol.startsWith('http')) return null;
+  let lo = -Infinity, hi = Infinity, n = 0;
+  const waits = [0, 330, 410, 270, 390, 230, 360];
+  for (const w of waits) {
+    if (w) await sleep(w);
+    const t0 = Date.now();
+    let r;
+    try { r = await fetchTimeout(location.pathname + '?horloge=' + t0, { method: 'HEAD', cache: 'no-store' }, 4000); } catch (e) { if (!n) throw e; break; }
+    const t1 = Date.now();
+    const D = Date.parse(r.headers.get('Date') || '');
+    if (!isFinite(D) || t1 - t0 > 3000) continue;
+    // le serveur a daté la réponse entre t0 et t1, avec une heure comprise dans [D, D + 1 s[
+    const nlo = Math.max(lo, D - t1), nhi = Math.min(hi, D + 1000 - t0);
+    if (nlo > nhi) continue;      // mesure incohérente (cache intermédiaire…) : ignorée
+    lo = nlo; hi = nhi; n++;
+  }
+  if (!n) return null;
+  return { offset: (lo + hi) / 2, acc: (hi - lo) / 2 };
+}
+// 2) Service d'heure public (appli ouverte en fichier local, ou serveur sans en-tête Date)
+async function syncFromApi() {
+  const apis = [
+    ['https://timeapi.io/api/time/current/zone?timeZone=UTC', j => Date.parse(String(j.dateTime).replace(/(\.\d{3})\d*$/, '$1') + 'Z')],
+    ['https://worldtimeapi.org/api/timezone/Etc/UTC', j => Date.parse(j.utc_datetime)],
+  ];
+  for (const [url, parse] of apis) {
+    try {
+      let best = null;
+      for (let i = 0; i < 3; i++) {
+        const t0 = Date.now();
+        const j = await (await fetchTimeout(url, { cache: 'no-store' }, 5000)).json();
+        const t1 = Date.now();
+        const T = parse(j);
+        if (!isFinite(T)) break;
+        const m = { offset: T - (t0 + t1) / 2, acc: (t1 - t0) / 2 };
+        if (!best || m.acc < best.acc) best = m;
+      }
+      if (best) return best;
+    } catch (e) { /* service suivant */ }
+  }
+  return null;
+}
+async function clockSync(manual) {
+  if (clk.syncing) return;
+  if (navigator.onLine === false) { clk.err = 'hors ligne'; fillClockStat(); if (manual) toast('Hors ligne : synchronisation impossible'); return; }
+  clk.syncing = true; clk.err = ''; fillClockStat();
+  let r = null;
+  try { r = await syncFromOrigin(); } catch (e) { /* on essaie le service public */ }
+  if (!r || r.acc > 600) { const a = await syncFromApi(); if (a && (!r || a.acc < r.acc)) r = a; }
+  clk.syncing = false;
+  if (r) {
+    const c = state.clock;
+    c.netOffset = Math.round(r.offset); c.netAcc = Math.round(r.acc); c.netAt = Date.now();
+    save(); applyClock();
+    if (manual) toast(`Horloge synchronisée (précision ±${fmtMs(c.netAcc)})`);
+  } else {
+    clk.err = 'serveur d’heure injoignable';
+    if (manual) toast('Synchronisation impossible : serveur d’heure injoignable');
+  }
+  fillClockStat();
+}
+const fmtMs = ms => ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+const fmtOff = ms => (ms >= 0 ? '+' : '−') + (Math.abs(ms) / 1000).toFixed(Math.abs(ms) < 10000 ? 2 : 0).replace('.', ',') + ' s';
+function scheduleClockSync() {
+  clearInterval(clk.timer);
+  if (state.clock.mode !== 'auto') return;
+  clk.timer = setInterval(() => { if (state.clock.mode === 'auto') clockSync(); }, 30 * 60 * 1000);
+}
+function fillClockStat() {
+  const c = state.clock, el = $('#clockStat');
+  if (!el) return;
+  const hm = t => new Date(t + clockOffset()).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  let txt;
+  if (clk.syncing) txt = 'Synchronisation en cours…';
+  else if (c.netAt) {
+    txt = `Synchronisée à ${hm(c.netAt)} (précision ±${fmtMs(c.netAcc || 0)}) · écart avec l’ordinateur : ${fmtOff(c.netOffset || 0)}`;
+    if (clk.err) txt += ` · dernier essai : ${clk.err}`;
+  } else txt = clk.err ? `Pas encore synchronisée (${clk.err}) : heure de l’ordinateur en attendant` : 'Pas encore synchronisée : heure de l’ordinateur en attendant';
+  el.textContent = txt;
+  const m = $('#clockManStat');
+  if (m) m.textContent = (c.manOffset ? `Écart réglé par rapport à l’ordinateur : ${fmtOff(c.manOffset)}` : 'Heure de l’ordinateur, sans correction') + ' · l’heure suit l’horloge de l’ordinateur à partir du réglage.';
+}
+function fillClockUI() {
+  const c = state.clock;
+  $('#clockShow').checked = !!c.show;
+  $('#clockMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === c.mode));
+  $('#clockAuto').hidden = c.mode !== 'auto';
+  $('#clockMan').hidden = c.mode !== 'manual';
+  if (document.activeElement !== $('#clockTime')) {
+    const d = new Date(clockNow() + 60000);   // proposé : la minute suivante, pour régler sur un top
+    $('#clockTime').value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:00`;
+  }
+  fillClockStat();
+}
+function setManOffset(ms) {
+  const c = state.clock;
+  c.manOffset = Math.round(ms);
+  save(); applyClock(); fillClockStat();
+}
+function bindClock() {
+  buildClock();
+  applyClock();
+  $('#clock').addEventListener('click', () => {
+    openSettings('look');
+    setTimeout(() => { const h = $('#clockSec'); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 30);
+  });
+  $('#clockShow').addEventListener('change', e => { state.clock.show = e.target.checked; save(); applyClock(); });
+  $('#clockMode').addEventListener('click', e => {
+    const b = e.target.closest('button[data-v]');
+    if (!b) return;
+    const c = state.clock;
+    if (b.dataset.v === c.mode) return;
+    // en passant en manuel, on garde l'heure affichée (pas de saut)
+    if (b.dataset.v === 'manual') c.manOffset = c.netAt ? c.netOffset : 0;
+    c.mode = b.dataset.v;
+    save(); applyClock(); fillClockUI(); scheduleClockSync();
+    if (c.mode === 'auto') clockSync(true);
+  });
+  $('#clockSync').addEventListener('click', () => clockSync(true));
+  $('#clockSet').addEventListener('click', () => {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec($('#clockTime').value || '');
+    if (!m) { toast('Saisissez une heure (hh:mm:ss)'); return; }
+    const now = Date.now();
+    const d = new Date(now + clockOffset());
+    d.setHours(+m[1], +m[2], +(m[3] || 0), 0);
+    let target = d.getTime();
+    const cur = now + clockOffset();
+    if (target - cur > 12 * 3600e3) target -= 24 * 3600e3;   // autour de minuit : le jour le plus proche
+    if (cur - target > 12 * 3600e3) target += 24 * 3600e3;
+    setManOffset(target - now);
+    toast('Horloge réglée');
+  });
+  $('#clockMan').addEventListener('click', e => {
+    const b = e.target.closest('[data-clk]');
+    if (b) setManOffset((state.clock.manOffset || 0) + +b.dataset.clk);
+  });
+  $('#clockTop').addEventListener('click', () => {
+    const cur = clockNow();
+    setManOffset((state.clock.manOffset || 0) + Math.round(cur / 60000) * 60000 - cur);
+    toast('Secondes calées sur le top');
+  });
+  $('#clockDev').addEventListener('click', () => setManOffset(0));
+  window.addEventListener('online', () => { if (state.clock.mode === 'auto') clockSync(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { clockFrame(true); if (state.clock.mode === 'auto' && Date.now() - (state.clock.netAt || 0) > 30 * 60 * 1000) clockSync(); }
+  });
+  scheduleClockSync();
+  if (state.clock.mode === 'auto') setTimeout(() => clockSync(), 1500);
+}
 async function init() {
   const htmlV = (document.querySelector('meta[name=app-version]') || {}).content;
   if (htmlV !== APP_VERSION) {
@@ -5244,7 +5479,7 @@ async function init() {
       navigator.keyboard.getLayoutMap().then(m => { layoutMap = m; renderGrid(); fillEditor(); }).catch(() => {});
     }
   } catch (e) { /* rien */ }
-  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindFx, bindSetPanel, bindMenu, bindMenuControls, bindGrip, bindSideGrips, applySideWidths, applyShortcutLabels, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindFx, bindSetPanel, bindMenu, bindMenuControls, bindGrip, bindSideGrips, applySideWidths, applyShortcutLabels, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster, bindClock,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }
