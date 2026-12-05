@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="31">
-<link rel="stylesheet" href="app/style.css?v=31">
+<meta name="app-version" content="32">
+<link rel="stylesheet" href="app/style.css?v=32">
 </head>
 <body>
 <header class="top">
@@ -42,6 +42,9 @@
       <svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>
     </button>
     <span class="tb-sep"></span>
+    <button id="viewBtn" class="ibtn" title="Liste de lecture : ce set devient une playlist (un son à la fois, précédent / suivant, enchaînement). Recliquer pour revenir au cartouchier." aria-label="Liste de lecture" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path class="fill" d="M3 4.5v3l2.5-1.5zM3 10.5v3l2.5-1.5zM3 16.5v3l2.5-1.5z"/></svg>
+    </button>
     <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
       <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
     </button>
@@ -68,6 +71,12 @@
     <section class="side-sec">
       <h3>Set affiché</h3>
       <label class="row">Nom <input id="setName" type="text" autocomplete="off"></label>
+      <div class="row">Affichage
+        <div class="seg" id="setView" role="group" aria-label="Affichage du set">
+          <button type="button" data-v="grid" title="Cartouchier : grille de cartouches">Grille</button>
+          <button type="button" data-v="list" title="Liste de lecture : playlist, un son à la fois">Liste</button>
+        </div>
+      </div>
       <div class="row pair">
         <label>Colonnes <input id="setCols" type="number" min="1" max="16"></label>
         <label>Lignes <input id="setRows" type="number" min="1" max="16"></label>
@@ -344,6 +353,7 @@
       <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
       <li>Clic droit ou ✎ : régler · mode Édition : un clic ouvre les réglages</li>
       <li>Sélection : <kbd>⌘</kbd> + clic, <kbd>⇧</kbd> + clic, ou cadre tracé depuis une case vide</li>
+      <li>Liste de lecture : clic sur une ligne : la lancer (ou l'arrêter) · clic sur la pastille : marquer joué / non joué · glisser une ligne : changer l'ordre (avec <kbd>⌥</kbd> : la copier) · touches réglables ci-dessus (« Liste : … »)</li>
     </ul>
     </section>
     <section class="st-pane" data-pane-st="backup">
@@ -373,6 +383,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=31"></script>
+<script src="app/app.js?v=32"></script>
 </body>
 </html>

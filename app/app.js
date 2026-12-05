@@ -129,7 +129,10 @@ const DB = (() => {
 let persist = true;
 
 // ---------- État ----------
-function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [] }; }
+// view : 'grid' (cartouchier) ou 'list' (liste de lecture)
+// playMode : 'queued' (on lance chaque son) ou 'continuous' (enchaînement) · xfade : fondu enchaîné de la liste
+// cursor : son en cours ou prochain son · played : sons déjà joués
+function newSet(name) { return { id: uid(), name, cols: 10, rows: 8, tiles: [], view: 'grid', playMode: 'queued', xfade: 0, cursor: null, played: [] }; }
 function defaultComp() { return Object.assign({ on: false, preset: 'voice' }, COMP_PRESETS.voice); }
 function newTile(slot, cols) {
   return {
@@ -164,6 +167,11 @@ function normalize(s) {
       }
       return nt;
     });
+    if (ns.view !== 'list') ns.view = 'grid';
+    if (ns.playMode !== 'continuous') ns.playMode = 'queued';
+    ns.xfade = clamp(+ns.xfade || 0, 0, 10);
+    if (!Array.isArray(ns.played)) ns.played = [];
+    if (typeof ns.cursor !== 'string') ns.cursor = null;
     return ns;
   });
   if (!out.sets.length) out.sets = [newSet('Set 1')];
@@ -505,7 +513,21 @@ function releaseHold(t) {
 function startTile(t, opts = {}) {
   const buf = buffers.get(t.fileId);
   if (!buf) return null;
-  if (t.solo) {
+  // Liste de lecture : un seul son à la fois, pas de boucle ni de solo
+  const ls = listSetOf(t.id);
+  const loop = !!t.loop && !ls;
+  let crossIn = 0;
+  if (ls) {
+    const xf = Math.max(0, +ls.xfade || 0);
+    for (const [id, o] of [...voices]) {
+      if (id === t.id || listSetOf(id) !== ls || (o.launched && opts.fromQueue)) continue;
+      o.queue = [];
+      stopVoice(id, xf > 0 ? xf : 0.03);
+      if (xf > 0) crossIn = xf;
+    }
+    for (const id of [...paused.keys()]) if (id !== t.id && listSetOf(id) === ls) { paused.delete(id); pausedQueues.delete(id); refreshTile(id); }
+  }
+  if (t.solo && !ls) {
     for (const id of [...voices.keys()]) {
       if (id === t.id) continue;
       const o = tileById(id);
@@ -527,31 +549,34 @@ function startTile(t, opts = {}) {
     if (!opts.queue && pausedQueues.has(t.id)) queue = pausedQueues.get(t.id);
   }
   pausedQueues.delete(t.id);
+  // Liste : ce son devient le son en cours ; en mode continu, le suivant est mis en file
+  let autoQ = false;
+  if (ls) {
+    const nx = nextInList(ls, t.id);
+    ls.cursor = t.id;
+    if (!ls.played.includes(t.id)) ls.played.push(t.id);
+    if (ls.playMode === 'continuous' && nx && !queue.length) { queue = [nx.id]; autoQ = true; }
+    if (ls === curSet()) refreshCursor(true);
+    save();
+  }
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const n = makeChain(t, ctx, master);
   src.connect(n.fade);
-  if (t.loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
+  if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
   else src.start(now, offset, end - offset);
-  const fi = opts.fadeIn != null ? opts.fadeIn : (t.fadeIn || 0);
-  if (fi > 0 && (offset === start || opts.fadeIn != null)) {
+  const fi = opts.fadeIn != null ? opts.fadeIn : Math.max(t.fadeIn || 0, crossIn);
+  if (fi > 0 && (offset === start || opts.fadeIn != null || crossIn)) {
     n.fade.gain.setValueAtTime(0, now);
     n.fade.gain.linearRampToValueAtTime(1, now + fi);
   } else n.fade.gain.setValueAtTime(1, now);
-  if (!t.loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+  if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
     const stopAt = now + (end - offset);
     const fs = Math.max(now + fi, stopAt - t.fadeOut);
     if (fs < stopAt) { n.fade.gain.setValueAtTime(1, fs); n.fade.gain.linearRampToValueAtTime(0, stopAt); }
   }
-  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop: t.loop, queue, launched: false });
-  src.onended = () => {
-    if (voices.get(t.id) === voice) {          // fin naturelle
-      voices.delete(t.id);
-      if (!voice.launched && voice.queue.length) advanceQueue(voice);
-      refreshTile(t.id); voicesChanged();
-    }
-    disconnectChain(voice);
-  };
+  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop, queue, launched: false, autoQ, xfade: ls ? Math.max(0, +ls.xfade || 0) : null });
+  src.onended = () => voiceEnded(voice);
   const old = voices.get(t.id);
   if (old && old !== voice) { // même son déjà en cours (ex. mis en file après lui-même)
     try { old.src.onended = () => disconnectChain(old); } catch (e) { /* rien */ }
@@ -562,6 +587,23 @@ function startTile(t, opts = {}) {
   return voice;
 }
 
+function voiceEnded(voice) {
+  if (voices.get(voice.tileId) === voice) {          // fin naturelle
+    voices.delete(voice.tileId);
+    if (!voice.launched && voice.queue.length) advanceQueue(voice);
+    else {
+      const ls = listSetOf(voice.tileId);
+      if (ls && ls.cursor === voice.tileId && !listPlaying(ls)) {
+        const nx = nextInList(ls, voice.tileId);
+        ls.cursor = nx ? nx.id : null;
+        save();
+        if (ls === curSet()) refreshCursor(true);
+      }
+    }
+    refreshTile(voice.tileId); voicesChanged();
+  }
+  disconnectChain(voice);
+}
 // advance = true : un arrêt manuel passe au son suivant de la file
 function stopVoice(id, fadeSec, advance) {
   const v = voices.get(id);
@@ -615,6 +657,192 @@ function stopAll(fadeSec) {
   renderPills();
 }
 
+// ---------- Liste de lecture ----------
+const isList = (s = curSet()) => s.view === 'list';
+function listSlots(s) {
+  const n = cellCount(s), out = [];
+  for (let i = 0; i < n; i++) if (s.tiles[i]) out.push(i);
+  return out;
+}
+function listSetOf(id) {
+  const f = findTile(id);
+  return f && isList(f.set) && f.slot < cellCount(f.set) ? f.set : null;
+}
+function nextInList(s, id) {
+  const n = cellCount(s);
+  let i = s.tiles.findIndex(t => t && t.id === id);
+  if (i < 0) return null;
+  for (i++; i < n; i++) if (s.tiles[i]) return s.tiles[i];
+  return null;
+}
+function cursorTile(s = curSet()) {
+  const t = s.cursor ? s.tiles.find(x => x && x.id === s.cursor) : null;
+  return t && slotOfIn(s, t.id) < cellCount(s) ? t : null;
+}
+const slotOfIn = (s, id) => s.tiles.findIndex(t => t && t.id === id);
+const prevInList = (s, id) => { const sl = listSlots(s); const k = sl.indexOf(slotOfIn(s, id)); return k > 0 ? s.tiles[sl[k - 1]] : null; };
+const firstInList = s => { const sl = listSlots(s); return sl.length ? s.tiles[sl[0]] : null; };
+// Son de la liste en cours de lecture (le plus récent)
+function listPlaying(s) {
+  let v = null;
+  for (const x of voices.values()) if (listSetOf(x.tileId) === s && (!v || x.startTime > v.startTime)) v = x;
+  return v;
+}
+// Sélection (curseur) : ce que la touche Entrée ou ▶ lancera
+function setCursor(s, id) {
+  s.cursor = id || null;
+  save();
+  if (s === curSet()) refreshCursor(true);
+}
+function moveCursor(d) {
+  const s = curSet(), slots = listSlots(s);
+  if (!slots.length) return;
+  const cur = cursorTile(s);
+  let k = cur ? slots.indexOf(slotOfIn(s, cur.id)) : (d > 0 ? -1 : slots.length);
+  k = clamp(k + d, 0, slots.length - 1);
+  setCursor(s, s.tiles[slots[k]].id);
+}
+// Lance une ligne de la liste (reprend là où elle était si elle est en pause)
+function playRow(t, fromStart) {
+  wake();
+  if (!t || !t.fileId) return;
+  if (fromStart) { paused.delete(t.id); pausedQueues.delete(t.id); }
+  if (!buffers.has(t.fileId)) {
+    if (failed.has(t.fileId)) { toast('Fichier manquant : remplacez-le dans les réglages'); return; }
+    toast('Chargement du son…');
+    loadBuffer(t.fileId).then(() => startTile(t)).catch(() => {});
+    return;
+  }
+  if (voices.has(t.id)) { voices.get(t.id).queue = []; stopVoice(t.id, 0.01); }
+  startTile(t);
+}
+// Clic sur une ligne : la lance, ou l'arrête si elle joue déjà
+function rowClick(t) {
+  if (voices.has(t.id)) { stopVoice(t.id, Math.max(stopFade(t), 0.03)); return; }
+  playRow(t);
+}
+function listNext() {
+  const s = curSet();
+  const v = listPlaying(s);
+  let t;
+  if (v) t = nextInList(s, v.tileId);
+  else {
+    const c = cursorTile(s);
+    t = c;
+    while (t && s.played.includes(t.id) && !paused.has(t.id)) t = nextInList(s, t.id);
+    if (!c && !s.played.length) t = firstInList(s);
+  }
+  if (!t) { toast(listSlots(s).length ? 'Fin de la liste' : 'Liste vide'); return; }
+  playRow(t, true);
+}
+function listPrev() {
+  const s = curSet();
+  const v = listPlaying(s);
+  const ref = v ? tileById(v.tileId) : cursorTile(s);
+  if (!ref) { const f = firstInList(s); if (f) playRow(f, true); return; }
+  // pendant la lecture, après 3 s : on reprend le son au début
+  const t = v && voicePos(v) - v.start > 3 ? ref : (prevInList(s, ref.id) || ref);
+  playRow(t, true);
+}
+function listToggle() {
+  const s = curSet();
+  const v = listPlaying(s);
+  if (v && voices.get(v.tileId) === v) { pauseTile(tileById(v.tileId)); voicesChanged(); return; }
+  const c = cursorTile(s) || (!s.played.length ? firstInList(s) : null);
+  if (!c) { toast(listSlots(s).length ? 'Fin de la liste : « Réinitialiser » pour la reprendre' : 'Liste vide'); return; }
+  playRow(c);
+}
+function listStop() {
+  const s = curSet();
+  for (const [id, v] of [...voices]) if (listSetOf(id) === s) { v.queue = []; stopVoice(id, 0.05); }
+  for (const id of [...paused.keys()]) if (listSetOf(id) === s) { paused.delete(id); pausedQueues.delete(id); refreshTile(id); }
+  voicesChanged();
+}
+function listReset() {
+  const s = curSet();
+  s.played = [];
+  const v = listPlaying(s);
+  s.cursor = v ? v.tileId : (firstInList(s) || {}).id || null;
+  if (v) s.played.push(v.tileId);
+  save(); renderGrid();
+}
+function setPlayMode(s, mode) {
+  s.playMode = mode;
+  for (const v of voices.values()) {
+    if (listSetOf(v.tileId) !== s || v.launched) continue;
+    if (mode === 'continuous' && !v.queue.length) { const nx = nextInList(s, v.tileId); if (nx) { v.queue = [nx.id]; v.autoQ = true; } }
+    if (mode !== 'continuous' && v.autoQ) { v.queue = []; v.autoQ = false; }
+  }
+  save(); renderPills(); refreshListBar();
+}
+function setListXfade(s, x) {
+  s.xfade = clamp(+x || 0, 0, 10);
+  for (const v of voices.values()) if (listSetOf(v.tileId) === s) v.xfade = s.xfade;
+  save(); refreshListBar();
+}
+// Dernière case de la liste + 1 (la grille s'allonge d'une ligne si besoin)
+function appendSlot(s) {
+  const slots = listSlots(s);
+  const j = slots.length ? slots[slots.length - 1] + 1 : 0;
+  while (j >= cellCount(s) && s.rows < MAX_ROWS) s.rows++;
+  if (j < cellCount(s) && !s.tiles[j]) return j;
+  return freeSlot(s, 0);
+}
+// Réordonne la liste : les cartouches `slots` vont avant (ou après) la case `target`
+// (target null : en fin de liste). Les sons changent de case entre eux ; chacun garde son raccourci.
+function listInsert(slots, target, after, copy) {
+  const s = curSet();
+  const occ = listSlots(s);
+  let order = occ.map(i => s.tiles[i]);
+  const moving = slots.map(i => s.tiles[i]).filter(Boolean);
+  if (!moving.length) return;
+  const tgt = target != null ? s.tiles[target] : null;
+  if (tgt && !copy && moving.includes(tgt)) return;
+  const usedKeys = new Set(order.map(t => t.key));
+  const items = copy ? moving.map(t => {
+    const nt = JSON.parse(JSON.stringify(t));
+    nt.id = uid(); nt.name = tileName(t) + ' (copie)'; nt.key = '';
+    return nt;
+  }) : moving;
+  if (!copy) order = order.filter(t => !moving.includes(t));
+  let pos = tgt ? order.indexOf(tgt) + (after ? 1 : 0) : order.length;
+  order.splice(pos, 0, ...items);
+  const avail = occ.slice();
+  if (avail.length < order.length) {      // copies : cases libres après la fin de la liste
+    let j = occ.length ? occ[occ.length - 1] + 1 : 0;
+    while (avail.length < order.length) {
+      while (j >= cellCount(s) && s.rows < MAX_ROWS) s.rows++;
+      if (j >= cellCount(s)) break;
+      if (!s.tiles[j]) avail.push(j);
+      j++;
+    }
+    for (let i = 0; avail.length < order.length && i < cellCount(s); i++) if (!s.tiles[i] && !avail.includes(i)) avail.push(i);
+    avail.sort((a, b) => a - b);
+    if (avail.length < order.length) { toast('Set au maximum : copie impossible'); return; }
+  }
+  for (const i of occ) s.tiles[i] = null;
+  order.forEach((t, k) => { s.tiles[avail[k]] = t; });
+  if (copy) items.forEach(t => { const k = defaultKey(slotOfIn(s, t.id), s.cols); if (k && !usedKeys.has(k)) { t.key = k; usedKeys.add(k); } });
+  picked = new Set(items.map(t => t.id));
+  save(); renderGrid(); fillSetPanel(); renderSetList(); updateStatus();
+  if (copy) toast(`${items.length} cartouche(s) copiée(s)`);
+}
+async function addFilesList(files, before) {
+  const s = curSet();
+  const ids = await addFiles(files, appendSlot(s));
+  if (before != null && ids && ids.length && s === curSet()) listInsert(ids.map(id => slotOfIn(s, id)), before, false, false);
+}
+function setView(view) {
+  const s = curSet();
+  if (s.view === view) return;
+  s.view = view;
+  if (view === 'list' && !cursorTile(s)) { const sl = listSlots(s); s.cursor = sl.length ? s.tiles[sl[0]].id : null; }
+  if (!Array.isArray(s.played)) s.played = [];
+  // retour au cartouchier : plus d'enchaînement automatique, fondu de la file générale
+  if (view !== 'list') for (const v of voices.values()) { const f = findTile(v.tileId); if (f && f.set === s) { if (v.autoQ) { v.queue = []; v.autoQ = false; } v.xfade = null; } }
+  save(); renderTabs(); renderSetList(); fillSetPanel(); renderGrid(); renderPills();
+}
+
 // ---------- File d'attente ----------
 let standby = [];   // sons préparés dans la zone En cours, lancés au clic
 function launchStandby() {
@@ -664,7 +892,7 @@ function advanceQueue(v, when, fadeIn) {
     const other = voices.get(t.id);
     if (other && other !== v) { other.queue = []; stopVoice(t.id, 0.02); }
     paused.delete(t.id);
-    startTile(t, { when, queue: q, fadeIn });
+    startTile(t, { when, queue: q, fadeIn, fromQueue: true });
     return;
   }
 }
@@ -682,7 +910,7 @@ function tickVoice(v, now) {
     if (v.loop || v.launched || !v.queue.length) return;
     const endAt = v.startTime + (v.end - v.offset);
     const next = tileById(v.queue[0]);
-    let xf = Math.max(0, +state.xfade || 0);
+    let xf = Math.max(0, v.xfade != null ? v.xfade : (+state.xfade || 0));
     if (xf > 0 && next) xf = Math.min(xf, (v.end - v.offset) / 2, Math.max(0.05, tileLen(next) / 2));
     const startAt = endAt - xf;
     if (startAt - now >= 0.15) return;
@@ -719,7 +947,7 @@ function stopPreview() {
   try { preview.src.stop(); } catch (e) { /* rien */ }
   preview = null;
 }
-function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); }
+function voicesChanged() { renderTabs(); renderSetList(); renderPills(); updateStatus(); refreshListBar(); }
 
 // ---------- Formes d'onde ----------
 function peaksRange(buf, from, to, n) {
@@ -791,21 +1019,33 @@ function goSet(i) {
   save(); render();
 }
 // En haut : uniquement le nom du set affiché (la liste complète est dans le panneau de gauche)
+const LIST_ICO = '<svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>';
 function renderTabs() {
   const s = curSet();
-  $('#setTitleName').textContent = s.name;
+  $('#setTitleName').innerHTML = (isList(s) ? LIST_ICO : '') + esc(s.name);
   $('#setTitle').classList.toggle('live', setIsLive(s));
+  const vb = $('#viewBtn');
+  if (vb) { vb.classList.toggle('on', isList()); vb.setAttribute('aria-pressed', isList() ? 'true' : 'false'); }
 }
 function renderSetList() {
   $('#setList').innerHTML = state.sets.map((s, i) => {
     const n = s.tiles.filter(Boolean).length;
     return `<li><button class="set-item${i === state.current ? ' active' : ''}${setIsLive(s) ? ' live' : ''}" data-i="${i}">` +
-      `<span class="set-dot"></span><span class="set-name">${esc(s.name)}</span><span class="spacer"></span>` +
+      `<span class="set-dot"></span>${isList(s) ? LIST_ICO : ''}<span class="set-name">${esc(s.name)}</span><span class="spacer"></span>` +
       `<span class="set-count">${n} son${n > 1 ? 's' : ''}</span></button></li>`;
   }).join('');
 }
 function renderGrid() {
   const s = curSet();
+  grid.classList.toggle('list', isList(s));
+  if (isList(s)) {
+    lay.key = ''; clearTimeout(lay.animT); lay.animT = 0;
+    grid.classList.remove('anim', 'drag-layout', 'dense', 'xdense');
+    grid.style.removeProperty('grid-template-columns');
+    grid.style.removeProperty('grid-template-rows');
+    renderList();
+    return;
+  }
   const n = cellCount(s);
   grid.style.setProperty('--cols', s.cols);
   grid.style.setProperty('--rows', s.rows);
@@ -919,6 +1159,8 @@ function cssPx(cs, name, fallback) {
 function layoutGrid() {
   if (layoutBusy) return;
   const s = curSet();
+  if (isList(s)) { if (!grid.classList.contains('list')) renderGrid(); else redrawTileWaves(); return; }
+  if (grid.classList.contains('list')) { renderGrid(); return; }
   // garde-fou : si la grille affichée ne correspond plus aux dimensions du set, on la reconstruit
   if (tileEls.length !== cellCount(s)) { renderGrid(); return; }
   if (!tileEls.length) return;
@@ -970,6 +1212,128 @@ function layoutGrid() {
   redrawTileWaves(animate ? ANIM_MS + 40 : 60);
 }
 const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+// ---------- Vue liste (lecteur façon playlist) ----------
+let relistT = 0;
+function relist() { if (!relistT) relistT = requestAnimationFrame(() => { relistT = 0; if (isList()) renderGrid(); }); }
+const ICO = {
+  prev: '<svg viewBox="0 0 24 24"><path class="fill" d="M19 5v14L9 12z"/><path d="M6 5v14"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path class="fill" d="M7 5v14l12-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="5" width="4" height="14" rx="1"/><rect class="fill" x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path class="fill" d="M5 5v14l10-7z"/><path d="M18 5v14"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect class="fill" x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+};
+function renderList() {
+  const s = curSet();
+  grid.style.removeProperty('grid-template-rows');
+  grid.innerHTML = `<div class="list-bar">
+      <div class="transport">
+        <button type="button" class="ibtn" data-act="prev" title="Précédent (au-delà de 3 s : reprend le son au début)" aria-label="Précédent">${ICO.prev}</button>
+        <button type="button" class="ibtn big" data-act="toggle" title="Lecture / pause" aria-label="Lecture ou pause">${ICO.play}</button>
+        <button type="button" class="ibtn" data-act="next" title="Suivant (Espace)" aria-label="Suivant">${ICO.next}</button>
+        <button type="button" class="ibtn" data-act="stop" title="Arrêter la liste" aria-label="Arrêter">${ICO.stop}</button>
+      </div>
+      <span class="list-now"></span>
+      <span class="spacer"></span>
+      <span class="list-sum"></span>
+    </div>
+    <div class="list-rows"></div>
+    <div class="list-foot">
+      <label>Lecture
+        <span class="seg" data-act="mode" role="group" aria-label="Mode de lecture">
+          <button type="button" data-v="queued" title="À la demande : chaque son s'arrête à sa fin ; Suivant (Espace) lance le prochain">À la demande</button>
+          <button type="button" data-v="continuous" title="Continu : les sons s'enchaînent tout seuls jusqu'à la fin de la liste">Continu</button>
+        </span>
+      </label>
+      <label class="xf" title="Durée du fondu enchaîné entre deux sons de la liste (et quand on passe au suivant pendant la lecture)">Fondu enchaîné
+        <input type="range" data-act="xfade" min="0" max="10" step="0.1"><output></output></label>
+      <span class="spacer"></span>
+      <button type="button" class="btn small" data-act="reset" title="Marquer tous les sons comme non joués et revenir au premier">Réinitialiser la liste</button>
+    </div>`;
+  const box = grid.querySelector('.list-rows');
+  tileEls = [];
+  const slots = listSlots(s);
+  slots.forEach((i, k) => {
+    const el = document.createElement('div');
+    el.className = 'tile row';
+    el.dataset.i = i;
+    el._n = k + 1;
+    box.appendChild(el);
+    tileEls[i] = el;
+  });
+  const add = document.createElement('div');
+  add.className = 'tile empty add';
+  add.title = 'Cliquez pour ajouter des sons en fin de liste, ou glissez-y des fichiers';
+  add.innerHTML = '<span>＋ Ajouter des sons</span>';
+  box.appendChild(add);
+  for (const i of slots) renderRow(i);
+  refreshListBar();
+}
+function renderRow(i) {
+  const s = curSet();
+  const el = tileEls[i], t = s.tiles[i];
+  if (!el || !t) { if (el || t) relist(); return; }
+  const st = voices.has(t.id) ? 'playing' : activeVoice(t.id) ? 'fading' : paused.has(t.id) ? 'paused' : '';
+  const status = !t.fileId || failed.has(t.fileId) ? 'missing' : !buffers.has(t.fileId) ? 'loading' : '';
+  el.className = 'tile row' + (st ? ' ' + st : '') + (status ? ' ' + status : '') + (t.id === edId ? ' selected' : '') +
+    (picked.has(t.id) ? ' picked' : '') + (s.cursor === t.id ? ' cue' : '') + ((s.played || []).includes(t.id) ? ' played' : '');
+  el.style.setProperty('--c', t.color);
+  el.style.setProperty('--cc', complementary(t.color));
+  const note = el.querySelector('.r-note');
+  if (note && note === document.activeElement) {    // note en cours de frappe : on ne reconstruit pas la ligne
+    el.querySelector('.r-name').textContent = tileName(t);
+    updateProgress(i, t);
+    return;
+  }
+  el.innerHTML = `<span class="r-dot" title="Pastille pleine : pas encore joué · vide : déjà joué. Cliquer pour basculer (remettre « non joué »)"></span>` +
+    `<div class="r-card"><div class="prog"></div><canvas class="wf"></canvas>` +
+    `<span class="r-name">${esc(tileName(t))}</span>` +
+    (status === 'missing' ? '<span class="r-warn">Fichier manquant</span>' : status === 'loading' ? '<span class="r-warn">Chargement…</span>' : '') +
+    `<span class="t-el"></span><span class="t-rem"></span>` +
+    `<button type="button" class="gear" tabindex="-1" title="Régler">✎</button></div>` +
+    `<textarea class="r-note" rows="2" spellcheck="false" placeholder="Cliquez pour ajouter une note…">${esc(t.notes || '')}</textarea>`;
+  el._prog = el.querySelector('.prog');
+  el._el = el.querySelector('.t-el');
+  el._rem = el.querySelector('.t-rem');
+  el._wf = el.querySelector('.wf');
+  drawTileWave(el, t);
+  updateProgress(i, t);
+}
+function refreshCursor(scroll) {
+  if (!isList()) return;
+  const s = curSet();
+  let cueEl = null;
+  tileEls.forEach((el, i) => {
+    const t = s.tiles[i];
+    el.classList.toggle('cue', !!(t && t.id === s.cursor));
+    el.classList.toggle('played', !!(t && (s.played || []).includes(t.id)));
+    if (t && t.id === s.cursor) cueEl = el;
+  });
+  if (scroll && cueEl) cueEl.scrollIntoView({ block: 'nearest' });
+  refreshListBar();
+}
+function refreshListBar() {
+  if (!isList()) return;
+  const s = curSet();
+  const bar = grid.querySelector('.list-bar'), foot = grid.querySelector('.list-foot');
+  if (!bar || !foot) return;
+  const v = listPlaying(s);
+  const playing = !!(v && voices.get(v.tileId) === v);
+  const tg = bar.querySelector('[data-act="toggle"]');
+  tg.innerHTML = playing ? ICO.pause : ICO.play;
+  tg.classList.toggle('on', playing);
+  const c = cursorTile(s);
+  const cur = playing ? tileById(v.tileId) : c;
+  const lbl = playing ? 'En cours' : c && paused.has(c.id) ? 'En pause' : 'Prochain';
+  bar.querySelector('.list-now').innerHTML = cur ? `${lbl} : <b style="--c:${esc(cur.color)}">${esc(tileName(cur))}</b>` : '<i>Fin de la liste</i>';
+  const slots = listSlots(s);
+  const tot = slots.reduce((a, i) => a + tileLen(s.tiles[i]), 0);
+  const left = slots.filter(i => !(s.played || []).includes(s.tiles[i].id)).length;
+  bar.querySelector('.list-sum').textContent = `${slots.length} son${slots.length > 1 ? 's' : ''} · ${fmt(tot)}` + (left < slots.length ? ` · ${left} restant${left > 1 ? 's' : ''}` : '');
+  foot.querySelectorAll('[data-act="mode"] button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.playMode || 'queued')));
+  const xr = foot.querySelector('[data-act="xfade"]');
+  if (document.activeElement !== xr) xr.value = s.xfade || 0;
+  foot.querySelector('.xf output').textContent = (+s.xfade || 0).toFixed(1) + ' s';
+}
 function refreshTile(id) { const i = slotOf(id); if (i >= 0) renderTile(i); }
 function tileFlags(t) {
   const f = [];
@@ -984,6 +1348,7 @@ function tileFlags(t) {
   return f;
 }
 function renderTile(i) {
+  if (isList()) { renderRow(i); return; }
   const el = tileEls[i];
   if (!el) return;
   const t = dragView && dragView.dest.has(i) ? null : tileAt(i);
@@ -1058,7 +1423,8 @@ function queueChip(qt, title, onRemove) {
 function renderPills() {
   const box = $('#pills');
   const keepScroll = new Map([...box.querySelectorAll('.queue')].map(q => [q.dataset.k, q.scrollTop]));
-  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime);
+  const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime)
+    .filter(v => { const ls = listSetOf(v.tileId); return !ls || (!fading.has(v) && listPlaying(ls) === v); });
   box.innerHTML = '';
   pillEls = new Map();
   for (const v of list) {
@@ -1084,7 +1450,7 @@ function renderPills() {
       stopVoice(v.tileId, fade ? fd : 0, true);   // ◢ : fondu · ailleurs : coupure nette
     });
     chain.appendChild(b);
-    if (!isFading && v.queue.length) {
+    if (!isFading && !v.autoQ && v.queue.length) {
       const q = document.createElement('div');
       q.className = 'queue';
       q.dataset.k = v.tileId;
@@ -1137,7 +1503,7 @@ let totalTxt = null;
 function chainRemaining(v) {
   if (v.loop) return Infinity;
   let rem = Math.max(0, v.end - voicePos(v));
-  const xf = Math.max(0, +state.xfade || 0);
+  const xf = Math.max(0, v.xfade != null ? v.xfade : (+state.xfade || 0));
   let prevLen = rem;
   for (const qid of v.queue) {
     const qt = tileById(qid);
@@ -1291,11 +1657,13 @@ async function addFiles(fileList, start, set) {
   if (ids.length) {
     save(); gcFiles(); renderTabs(); renderSetList(); requestPersist();
     if (s === curSet()) {
+      if (isList(s)) renderGrid();
       setPicked([ids[0]]);                              // la case visée est sélectionnée (halo)
       pickAnchor = slotOf(ids[0]);
       if (state.ui.right) openEditor(ids[0]);           // et la première s'affiche dans les réglages
     }
   }
+  return ids;
 }
 async function assignFile(s, slot, file) {
   const data = await file.arrayBuffer();
@@ -1556,6 +1924,11 @@ function startDrag() {
     c._dc = (i % cols) - (press.slot % cols);
     c._dr = Math.floor(i / cols) - Math.floor(press.slot / cols);
     Object.assign(c.style, { position: 'absolute', margin: 0 });
+    if (isList()) {            // liste : les lignes gardent leur taille et leur disposition
+      const rr = el.getBoundingClientRect();
+      Object.assign(c.style, { left: (rr.left - press.x) + 'px', top: (rr.top - press.y) + 'px', width: rr.width + 'px', height: rr.height + 'px' });
+      c.classList.add('list-ghost');
+    }
     const cv = el.querySelector('canvas.wf'), cv2 = c.querySelector('canvas.wf');
     if (cv && cv2) { cv2.width = cv.width; cv2.height = cv.height; try { cv2.getContext('2d').drawImage(cv, 0, 0); } catch (e) { /* rien */ } }
     ghost.appendChild(c);
@@ -1564,6 +1937,11 @@ function startDrag() {
   ghost.style.transform = `translate(${press.x}px, ${press.y}px)`;
   document.body.appendChild(ghost);
   press.slots = slots;
+  if (isList()) {
+    document.body.classList.add('dragging');
+    slots.forEach(i => tileEls[i] && tileEls[i].classList.add('drag-src'));
+    return;
+  }
   sizeGhost(false, { w: r.width, h: r.height, g: lay.cell ? lay.cell.g : 10 });
   beginDragLayout();
   document.body.classList.add('dragging');
@@ -1572,7 +1950,7 @@ function startDrag() {
 }
 // Le fantôme prend la taille des cases de la grille (en douceur quand la grille s'anime)
 function sizeGhost(animate, cell) {
-  if (!ghost || !press) return;
+  if (!ghost || !press || isList()) return;
   const k = cell || lay.cell;
   if (!k) return;
   ghost.classList.toggle('anim', !!animate);
@@ -1617,17 +1995,23 @@ const isSetTarget = tg => !!tg && tg.classList.contains('set-item');
 // Vers un set : copie par défaut, ⌘ pour déplacer. Dans la grille : déplacement, ⌥ pour copier.
 const dragCopies = (tg, e) => (isSetTarget(tg) ? !e.metaKey : e.altKey);
 const OVER_CLS = ['over', 'over-swap', 'over-copy'];
+// Liste : trait d'insertion avant / après la ligne survolée
+const insAfter = (el, e) => !el.classList.contains('add') && e.clientY > el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+function clearIns() { grid.querySelectorAll('.ins-before, .ins-after').forEach(x => x.classList.remove('ins-before', 'ins-after')); }
 function moveDrag(e) {
   if (!ghost) return;
   press.last = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, metaKey: e.metaKey };
   ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   const tg = dropTargetAt(e.clientX, e.clientY);
   // case survolée : pilote l'agrandissement de la grille
-  setDragHover(tg && tg.classList.contains('tile') ? +tg.dataset.i : -1);
+  if (!isList()) setDragHover(tg && tg.classList.contains('tile') ? +tg.dataset.i : -1);
   const copy = dragCopies(tg, e);
   ghost.classList.toggle('copy', copy);
   // aperçu en direct : les tuiles visées prennent provisoirement la place de celles qu'on déplace
-  if (tg && tg.classList.contains('tile')) {
+  if (isList()) {
+    clearIns();
+    if (tg && tg.classList.contains('tile')) tg.classList.add(insAfter(tg, e) ? 'ins-after' : 'ins-before');
+  } else if (tg && tg.classList.contains('tile')) {
     const s = curSet();
     if (copy) setPreview(previewOf(s, []));
     else {
@@ -1650,6 +2034,8 @@ function moveDrag(e) {
   }
 }
 function endDrag() {
+  clearIns();
+  grid.querySelectorAll('.drag-src').forEach(x => x.classList.remove('drag-src'));
   if (ghost) ghost.remove();
   ghost = null;
   if (dropEl) dropEl.classList.remove(...OVER_CLS);
@@ -1665,9 +2051,14 @@ function dropDrag(e) {
   const p = press;
   const tg = dropTargetAt(e.clientX, e.clientY);
   const copy = dragCopies(tg, e);
+  const after = tg && tg.classList.contains('tile') && insAfter(tg, e);
   endDrag();
   if (!tg) return;
   const from = curSet();
+  if (isList() && tg.classList.contains('tile')) {
+    listInsert(p.group || [p.slot], tg.classList.contains('add') ? null : +tg.dataset.i, after, copy);
+    return;
+  }
   if (p.group) { dropGroup(p, tg, copy); return; }
   // Vers la zone « En cours » : mise en file d'attente
   if (tg.classList.contains('pill')) { enqueue(p.tile, tg.classList.contains('standby') ? 'standby' : tg._voice); return; }
@@ -1682,7 +2073,7 @@ function dropDrag(e) {
   // Vers un set (liste de gauche ou onglet)
   const dest = state.sets[+tg.dataset.i];
   if (!dest || (dest === from && !copy)) return;
-  const slot = freeSlot(dest, 0);
+  const slot = isList(dest) ? appendSlot(dest) : freeSlot(dest, 0);
   if (slot == null) { toast(`Le set « ${dest.name} » est au maximum`); return; }
   copyTile(from, p.slot, dest, slot, !copy);
 }
@@ -2315,7 +2706,7 @@ function bindEditor() {
     if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey) t.key = '';
     else if (e.code && !/^(Shift|Alt|Meta|Control|CapsLock|Tab|Enter|Escape|Arrow|F\d)/.test(e.code)) {
       const k = eventKey(e);
-      const own = shortcutOwner(k);
+      const own = shortcutOwner(k, null, true);
       if (own && own.action) { toast(`${keyLabel(k)} est déjà le raccourci « ${own.action.label} » (Réglages › Raccourcis)`); $('#edKey').blur(); return; }
       t.key = k;
     } else return;
@@ -2555,6 +2946,7 @@ function fillSetPanel() {
   $('#setCols').value = s.cols;
   $('#setRows').value = s.rows;
   $('#setDelete').disabled = state.sets.length < 2;
+  segSet('#setView', s.view || 'grid');
   const hidden = s.tiles.filter((t, i) => t && i >= cellCount(s)).length;
   $('#setHint').textContent = hidden
     ? `${hidden} son(s) hors de la grille actuelle : agrandissez-la pour les retrouver.`
@@ -2569,6 +2961,7 @@ function bindSetPanel() {
     goSet(state.sets.length - 1);
     $('#setName').focus(); $('#setName').select();
   });
+  $('#setView').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); });
   $('#setName').addEventListener('input', e => { curSet().name = e.target.value || 'Set'; save(); renderTabs(); renderSetList(); });
   $('#setName').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
   const dims = () => {
@@ -2894,6 +3287,15 @@ const ACTIONS = [
   { id: 'leftPanel', label: 'Afficher / masquer la liste des sets', def: [], run: () => togglePanel('left') },
   { id: 'rightPanel', label: 'Afficher / masquer les réglages du son', def: [], run: () => togglePanel('right') },
   { id: 'settings',  label: 'Ouvrir les Réglages', def: [], run: () => openSettings() },
+  { id: 'toggleView', label: 'Basculer le set affiché : cartouchier / liste de lecture', def: [], run: () => setView(isList() ? 'grid' : 'list') },
+  // Liste de lecture (actives seulement quand le set affiché est en liste ; les touches des cartouches y sont inactives)
+  { id: 'listNext',  label: 'Liste : son suivant', def: ['Space'], run: () => listNext(), listOnly: true, live: true },
+  { id: 'listPlay',  label: 'Liste : lancer le son sélectionné', def: ['Enter', 'NumpadEnter'], run: () => { const c = cursorTile(); if (c) playRow(c, !paused.has(c.id)); }, listOnly: true, live: true },
+  { id: 'listToggle', label: 'Liste : lecture / pause', def: [], run: () => listToggle(), listOnly: true, live: true },
+  { id: 'listPrev',  label: 'Liste : son précédent', def: [], run: () => listPrev(), listOnly: true, live: true },
+  { id: 'listStop',  label: 'Liste : arrêter la liste', def: [], run: () => listStop(), listOnly: true, live: true },
+  { id: 'listUp',    label: 'Liste : sélectionner le son au-dessus', def: ['ArrowUp'], run: () => moveCursor(-1), listOnly: true, repeat: true },
+  { id: 'listDown',  label: 'Liste : sélectionner le son en dessous', def: ['ArrowDown'], run: () => moveCursor(1), listOnly: true, repeat: true },
 ];
 const ACTION_BY_ID = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
 const MOD_KEYS = /^(Shift|Alt|Meta|Control|CapsLock|Fn|OS)/;
@@ -2913,7 +3315,9 @@ function bindingsOf(id) {
 }
 function actionForEvent(e) {
   const a = comboOf(e, false), b = (e.metaKey || e.ctrlKey) ? comboOf(e, true) : null;
+  const list = isList();
   for (const act of ACTIONS) {
+    if (act.listOnly && !list) continue;
     const bs = bindingsOf(act.id);
     if ((a && bs.includes(a)) || (b && bs.includes(b))) return act;
   }
@@ -2929,8 +3333,13 @@ function comboLabel(c) {
   return parts.map(x => m[x] || x).join('') + k;
 }
 // À qui appartient déjà ce raccourci ? (action de l'appli ou cartouche du set affiché)
-function shortcutOwner(combo, exceptAction) {
-  for (const act of ACTIONS) if (act.id !== exceptAction && bindingsOf(act.id).includes(combo)) return { action: act };
+function shortcutOwner(combo, exceptAction, forTile) {
+  const exc = exceptAction && ACTION_BY_ID[exceptAction];
+  for (const act of ACTIONS) {
+    if (act.id === exceptAction || (forTile && act.listOnly)) continue;
+    if (bindingsOf(act.id).includes(combo)) return { action: act };
+  }
+  if (exc && exc.listOnly) return null;
   for (const set of state.sets) {
     const t = set.tiles.find((x, i) => x && x.key === combo && i < cellCount(set));
     if (t) return { tile: t, set };
@@ -2954,6 +3363,7 @@ function applyShortcutLabels() {
   tip('#menuBtn', 'Réglages : apparence, lecture, sorties audio, raccourcis, sauvegarde', 'settings');
   tip('#leftToggle', 'Afficher / masquer la liste des sets (panneau de gauche)', 'leftPanel');
   tip('#rightToggle', 'Afficher / masquer les réglages du son (panneau de droite)', 'rightPanel');
+  tip('#viewBtn', 'Liste de lecture : ce set devient une playlist (un son à la fois, précédent / suivant, enchaînement). Recliquer pour revenir au cartouchier.', 'toggleView');
   const nav = [k('prevSet'), k('nextSet')].filter(Boolean).join(' / ');
   const st = $('#setTitle');
   if (st) st.title = 'Set affiché — cliquer pour afficher / masquer la liste des sets' + (nav ? ` (${nav} : set précédent / suivant)` : '');
@@ -2978,7 +3388,23 @@ function bindUI() {
   // Mode maintien : le son part dès l'appui et s'arrête au relâchement.
   grid.addEventListener('pointerdown', e => {
     wake();
-    if (e.button !== 0 || e.target.closest('.gear')) return;
+    if (e.button !== 0 || e.target.closest('.gear, .list-bar, .list-foot, .r-note')) return;
+    // liste : la pastille marque le son joué / non joué, sans le lancer
+    const num = e.target.closest('.r-dot');
+    if (num) {
+      const t = curSet().tiles[+num.closest('.tile').dataset.i];
+      if (t) {
+        e.preventDefault();
+        const s = curSet();
+        if (!Array.isArray(s.played)) s.played = [];
+        const k = s.played.indexOf(t.id);
+        if (k >= 0) s.played.splice(k, 1); else if (!voices.has(t.id)) s.played.push(t.id);
+        save(); refreshCursor();
+        suppressClickUntil = performance.now() + 400;
+      }
+      return;
+    }
+    if (e.target.closest('.tile.add')) return;
     const el = e.target.closest('.tile');
     const t = el ? curSet().tiles[+el.dataset.i] : null;
     const multi = e.metaKey || e.ctrlKey;
@@ -3008,7 +3434,7 @@ function bindUI() {
     pickAnchor = i;
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, slot: +el.dataset.i, tile: t, el, drag: false, holdStarted: false };
     try { el.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
-    if (t.hold && !editing) { triggerTile(t); press.holdStarted = true; }
+    if (t.hold && !editing && !isList()) { triggerTile(t); press.holdStarted = true; }
   });
   window.addEventListener('pointermove', e => {
     if (lasso && e.pointerId === lasso.id) {
@@ -3047,6 +3473,7 @@ function bindUI() {
     press = null;
     if (p.holdStarted) { releaseHold(p.tile); return; }
     if (editing) openEditor(p.tile.id);
+    else if (isList()) rowClick(p.tile);
     else triggerTile(p.tile);
   });
   window.addEventListener('pointercancel', e => {
@@ -3056,17 +3483,43 @@ function bindUI() {
     endDrag();
   });
   grid.addEventListener('click', e => {
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      const s = curSet(), a = act.dataset.act;
+      wake();
+      if (a === 'prev') listPrev();
+      else if (a === 'next') listNext();
+      else if (a === 'toggle') listToggle();
+      else if (a === 'stop') listStop();
+      else if (a === 'reset') listReset();
+      else if (a === 'mode') { const b = e.target.closest('button'); if (b) setPlayMode(s, b.dataset.v); }
+      return;
+    }
     if (performance.now() < suppressClickUntil) return;
     const el = e.target.closest('.tile');
     if (!el) return;
+    if (el.classList.contains('add')) { pickTarget = { set: curSet(), slot: appendSlot(curSet()) }; $('#filePick').click(); return; }
     const i = +el.dataset.i;
     const t = curSet().tiles[i];
     if (t && e.target.closest('.gear')) { openEditor(t.id); return; }
     // une case vide ne réagit pas au simple clic (il sert à désélectionner) : double-clic pour ajouter
   });
+  grid.addEventListener('input', e => {
+    if (e.target.dataset.act === 'xfade') { setListXfade(curSet(), e.target.value); return; }
+    const note = e.target.closest('.r-note');
+    if (note) {   // note éditée directement dans la liste
+      const t = curSet().tiles[+note.closest('.tile').dataset.i];
+      if (!t) return;
+      t.notes = note.value;
+      save();
+      if (t.id === edId) { $('#edNotes').value = t.notes; $('#notesTab').classList.toggle('has', !!t.notes.trim()); }
+    }
+  });
+  grid.addEventListener('change', e => { if (e.target.dataset.act === 'xfade') e.target.blur(); });
+  grid.addEventListener('keydown', e => { if (e.target.closest('.r-note') && e.key === 'Escape') e.target.blur(); });
   grid.addEventListener('dblclick', e => {
     const el = e.target.closest('.tile.empty');
-    if (!el) return;
+    if (!el || el.classList.contains('add')) return;
     pickTarget = { set: curSet(), slot: +el.dataset.i };
     $('#filePick').click();
   });
@@ -3086,6 +3539,7 @@ function bindUI() {
     if (!el) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
+    if (isList()) { clearIns(); el.classList.add('ins-before'); return; }
     clearOver(el);
     el.classList.add('over');
     el.classList.toggle('over-replace', !el.classList.contains('empty'));
@@ -3093,7 +3547,7 @@ function bindUI() {
   });
   grid.addEventListener('dragleave', e => {
     const el = e.target.closest('.tile');
-    if (el && !el.contains(e.relatedTarget)) el.classList.remove('over', 'over-replace');
+    if (el && !el.contains(e.relatedTarget)) el.classList.remove('over', 'over-replace', 'ins-before');
   });
   grid.addEventListener('drop', e => {
     const el = e.target.closest('.tile') || nearestTile(e.clientX, e.clientY);
@@ -3101,6 +3555,12 @@ function bindUI() {
     e.preventDefault(); e.stopPropagation();
     el.classList.remove('over', 'over-replace');
     clearOver(null);
+    if (isList()) {
+      clearIns(); fileDrag(false);
+      const before = el.classList.contains('add') ? null : +el.dataset.i;
+      collectDropped(e.dataTransfer).then(files => { if (files.length) addFilesList(files, before); });
+      return;
+    }
     const slot = +el.dataset.i;
     fileDrag(false);
     collectDropped(e.dataTransfer).then(files => { if (files.length) addFiles(files, slot); });
@@ -3125,7 +3585,8 @@ function bindUI() {
     e.preventDefault();
     clearOver(null);
     fileDrag(false);
-    if (e.dataTransfer) collectDropped(e.dataTransfer).then(files => { if (files.length) addFiles(files, null); });
+    clearIns();
+    if (e.dataTransfer) collectDropped(e.dataTransfer).then(files => { if (files.length) { if (isList()) addFilesList(files, null); else addFiles(files, null); } });
   });
   $('#filePick').addEventListener('change', e => {
     const files = [...e.target.files];
@@ -3143,6 +3604,7 @@ function bindUI() {
   $('#fadeAllBtn').addEventListener('click', () => { wake(); stopAll(state.fadeAll); });
   $('#stopAllBtn').addEventListener('click', () => { wake(); stopAll(0); });
   $('#editBtn').addEventListener('click', () => toggleEditing());
+  $('#viewBtn').addEventListener('click', () => setView(isList() ? 'grid' : 'list'));
   const mv = $('#masterVol');
   mv.addEventListener('input', () => {
     state.masterDb = +mv.value;
@@ -3183,6 +3645,7 @@ function bindUI() {
     }
     if (e.metaKey || e.ctrlKey) return;      // les autres raccourcis ⌘ restent au navigateur
     if (/^(Tab|Enter|NumpadEnter)$/.test(e.code)) return;
+    if (isList()) return;                    // liste de lecture : pas de touches de cartouches
     wake();
     const k = eventKey(e);
     const s = curSet();
@@ -3468,7 +3931,7 @@ function bindSettingsShell() {
     }
   });
   armed($('#scReset'), 'Confirmer', () => {
-    const clash = ACTIONS.flatMap(a => a.def).map(c => [c, shortcutOwner(c)]).find(([, o]) => o && o.tile);
+    const clash = ACTIONS.flatMap(a => a.def.map(c => [c, shortcutOwner(c, a.id)])).find(([, o]) => o && o.tile);
     if (clash) { toast(`Impossible : ${comboLabel(clash[0])} est utilisé par la cartouche « ${tileName(clash[1].tile)} »`); return; }
     markSettingChanged($('#scList'));
     state.shortcuts = {};
@@ -3756,7 +4219,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '31';
+const APP_VERSION = '32';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
