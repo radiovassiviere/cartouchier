@@ -776,7 +776,9 @@ body.lassoing, body.lassoing * { cursor: crosshair !important; -webkit-user-sele
 .grid { gap: var(--gap); align-content: start; }
 .grid.dense { --gap: 10px; }
 .grid.xdense { --gap: 6px; }
-.tile.row-hidden { display: none; }
+.tile.row-hidden, .tile.cell-hidden { display: none; }
+/* grille adaptative (v26) : tailles calculées en JS ; si ça ne tient pas, la grille défile au lieu de déborder */
+.grid { min-width: 0; overflow: auto; overscroll-behavior: contain; justify-content: start; --tile-max-w: 360px; --tile-max-h: 280px; }
 /* cases vides : invisibles au repos (cliquer entre les tuiles désélectionne ou trace un cadre),
    discrètes au survol, visibles avec leur touche pendant un glisser-déposer */
 .tile.empty { border-color: transparent; background: transparent; }
@@ -786,6 +788,9 @@ body.lassoing, body.lassoing * { cursor: crosshair !important; -webkit-user-sele
 body.dragging .tile.empty, body.filedrag .tile.empty { border-color: var(--line); }
 body.dragging .tile.empty .key, body.filedrag .tile.empty .key { opacity: 1; }
 body.dragging .grid, body.filedrag .grid { outline: none; }
+/* mode édition : toute la grille est visible, cases vides comprises */
+body.editing .tile.empty { border-color: color-mix(in srgb, var(--line) 80%, transparent); }
+body.editing .tile.empty .key { opacity: .6; }
 .tile.empty.drop-dest { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .tile.empty.drop-dest .key { opacity: 1; color: var(--ink); }
 .tile.empty.over { border-color: var(--accent); }

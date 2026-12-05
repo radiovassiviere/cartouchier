@@ -776,11 +776,9 @@ function renderSetList() {
 }
 function renderGrid() {
   const s = curSet();
+  const n = cellCount(s);
   grid.style.setProperty('--cols', s.cols);
   grid.style.setProperty('--rows', s.rows);
-  const n = cellCount(s);
-  grid.classList.toggle('dense', n > 36);
-  grid.classList.toggle('xdense', n > 80);
   grid.innerHTML = '';
   tileEls = [];
   for (let i = 0; i < n; i++) {
@@ -793,30 +791,68 @@ function renderGrid() {
   layoutBusy = true;
   for (let i = 0; i < tileEls.length; i++) renderTile(i);
   layoutBusy = false;
-  layoutRows();
+  layoutGrid();
 }
-// Lignes vides masquées (sauf pendant un glisser-déposer) ; la hauteur des lignes s'adapte
-let layoutBusy = false;
-const showAllRows = () => document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
-function layoutRows() {
-  if (layoutBusy || !tileEls.length) return;
-  const s = curSet(), cols = s.cols, rows = s.rows;
-  let vis = [];
-  for (let r = 0; r < rows; r++) {
-    if (showAllRows()) { vis.push(r); continue; }
-    for (let c = 0; c < cols; c++) if (tileAt(r * cols + c)) { vis.push(r); break; }
-  }
-  if (!vis.length) vis = [...Array(rows).keys()];          // set vide : toute la grille
-  const set = new Set(vis);
-  tileEls.forEach((el, i) => el.classList.toggle('row-hidden', !set.has(Math.floor(i / cols))));
+// ---------- Grille adaptative ----------
+// Au repos, seules les lignes ET les colonnes qui contiennent au moins un son sont affichées,
+// et la taille des cartouches s'ajuste à la place disponible (proportions bornées).
+// Pendant un glisser-déposer et en mode édition, toute la grille est visible pour pouvoir placer les sons.
+let layoutBusy = false, layoutQueued = false;
+const TILE_RATIO_MAX_H = 1.3;   // hauteur max = 1,3 × largeur
+const TILE_RATIO_MAX_W = 1.9;   // largeur max = 1,9 × hauteur
+const TILE_MIN_W = 44, TILE_MIN_H = 28;
+const showAllCells = () => editing || document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
+function scheduleLayout() {
+  if (layoutQueued) return;
+  layoutQueued = true;
+  requestAnimationFrame(() => { layoutQueued = false; layoutGrid(); });
+}
+function visibleLines(s) {
+  const { cols, rows } = s;
+  const all = k => [...Array(k).keys()];
+  if (showAllCells()) return { r: all(rows), c: all(cols) };
+  const ur = new Array(rows).fill(false), uc = new Array(cols).fill(false);
+  for (let i = 0; i < cols * rows; i++) if (tileAt(i)) { ur[Math.floor(i / cols)] = true; uc[i % cols] = true; }
+  const r = all(rows).filter(k => ur[k]), c = all(cols).filter(k => uc[k]);
+  if (!r.length) return { r: all(rows), c: all(cols) };     // set vide : toute la grille
+  return { r, c };
+}
+function cssPx(cs, name, fallback) {
+  const v = parseFloat(cs.getPropertyValue(name));
+  return Number.isFinite(v) ? v : fallback;
+}
+function layoutGrid() {
+  if (layoutBusy) return;
+  const s = curSet();
+  // garde-fou : si la grille affichée ne correspond plus aux dimensions du set, on la reconstruit
+  if (tileEls.length !== cellCount(s)) { renderGrid(); return; }
+  if (!tileEls.length) return;
+  const cols = s.cols;
+  const vis = visibleLines(s);
+  const rs = new Set(vis.r), csSet = new Set(vis.c);
+  tileEls.forEach((el, i) => {
+    const hide = !rs.has(Math.floor(i / cols)) || !csSet.has(i % cols);
+    el.classList.toggle('cell-hidden', hide);
+  });
+  const nr = vis.r.length, nc = vis.c.length, shown = nr * nc;
+  grid.classList.toggle('dense', shown > 36);
+  grid.classList.toggle('xdense', shown > 80);
   const cs = getComputedStyle(grid);
-  const gap = parseFloat(cs.rowGap) || 10;
-  const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const gapX = parseFloat(cs.columnGap) || 0, gapY = parseFloat(cs.rowGap) || 0;
   const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const colW = Math.max((W - gap * (cols - 1)) / cols, parseFloat(cs.getPropertyValue('--col-min')) || 0);
-  const fit = (H - gap * (vis.length - 1)) / vis.length;
-  const rowH = Math.max(28, Math.min(fit, colW * 1.3));    // les tuiles grandissent sans s'étirer à l'excès
-  grid.style.gridTemplateRows = `repeat(${vis.length}, ${Math.floor(rowH)}px)`;
+  const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (!(W > 0) || !(H > 0)) return;            // grille pas encore affichée : le ResizeObserver relancera
+  const maxW = cssPx(cs, '--tile-max-w', 360), maxH = cssPx(cs, '--tile-max-h', 280);
+  const minW = Math.max(TILE_MIN_W, cssPx(cs, '--col-min', 0));
+  let w = Math.min((W - gapX * (nc - 1)) / nc, maxW);
+  let h = Math.min((H - gapY * (nr - 1)) / nr, maxH);
+  h = Math.min(h, w * TILE_RATIO_MAX_H);         // pas de tuiles trop hautes et étroites…
+  w = Math.min(w, h * TILE_RATIO_MAX_W);         // …ni trop plates et larges
+  w = Math.max(minW, Math.floor(w));
+  h = Math.max(TILE_MIN_H, Math.floor(h));       // si ça ne tient pas, la grille défile
+  const tc = `repeat(${nc}, ${w}px)`, tr = `repeat(${nr}, ${h}px)`;
+  if (grid.style.gridTemplateColumns !== tc) grid.style.gridTemplateColumns = tc;
+  if (grid.style.gridTemplateRows !== tr) grid.style.gridTemplateRows = tr;
   redrawTileWaves();
 }
 function refreshTile(id) { const i = slotOf(id); if (i >= 0) renderTile(i); }
@@ -836,7 +872,7 @@ function renderTile(i) {
   const el = tileEls[i];
   if (!el) return;
   const t = dragView && dragView.dest.has(i) ? null : tileAt(i);
-  if (!layoutBusy) requestAnimationFrame(layoutRows);
+  if (!layoutBusy) scheduleLayout();
   if (!t) {
     el.className = 'tile empty' + (dragView && dragView.dest.has(i) ? ' drop-dest' : '');
     el.style.removeProperty('--c');
@@ -1169,7 +1205,7 @@ function setPreview(pv) {
   layoutBusy = true;
   for (let i = 0; i < tileEls.length; i++) renderTile(i);
   layoutBusy = false;
-  layoutRows();
+  layoutGrid();
 }
 // Déplace (ou copie) un groupe de cartouches en gardant leur disposition
 function moveGroup(slots, anchor, to, copy) {
@@ -1324,7 +1360,7 @@ function endDrag() {
   dropEl = null;
   document.body.classList.remove('dragging');
   if (dragView) setPreview(null);
-  else layoutRows();
+  else layoutGrid();
   press = null;
   suppressClickUntil = performance.now() + 400;  // évite le clic fantôme (sélecteur de fichiers)
 }
@@ -2625,7 +2661,7 @@ function bindUI() {
   const fileDrag = on => {
     if (document.body.classList.contains('filedrag') === on) return;
     document.body.classList.toggle('filedrag', on);
-    layoutRows();
+    layoutGrid();
   };
   window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) fileDrag(true); });
   window.addEventListener('dragover', e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
@@ -2723,8 +2759,8 @@ function bindUI() {
     }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && bk.dirty) writeBackup(); });
-  try { new ResizeObserver(() => layoutRows()).observe(grid); }
-  catch (e) { window.addEventListener('resize', redrawTileWaves); }
+  try { new ResizeObserver(() => scheduleLayout()).observe(grid); }
+  catch (e) { window.addEventListener('resize', scheduleLayout); }
   // Les enchaînements continuent même si l'onglet n'est pas au premier plan
   setInterval(tickQueues, 40);
 }
@@ -3068,7 +3104,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '25';
+const APP_VERSION = '26';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
