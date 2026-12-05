@@ -3306,7 +3306,7 @@ function setSettingsTab(tab) {
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  document.querySelectorAll('[data-pane-st]').forEach(p => { p.hidden = p.dataset.paneSt !== tab; });
+  document.querySelectorAll('[data-pane-st]').forEach(p => { p.hidden = p.dataset.paneSt !== tab; if (!p.hidden) p.scrollTop = 0; });
 }
 // Confirmation visuelle : chaque modification faite dans les Réglages est signalée
 // une fois réellement enregistrée (ou en échec), à côté du titre et sur le réglage lui-même.
@@ -3651,7 +3651,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '29';
+const APP_VERSION = '30';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

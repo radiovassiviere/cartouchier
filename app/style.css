@@ -965,3 +965,16 @@ body.left-open .side-grip[data-side=left], body.right-open .side-grip[data-side=
 .side-grip:hover::after, body.resizing-x .side-grip::after { background: var(--accent); height: 70px; margin-top: -35px; }
 body.resizing-x, body.resizing-x * { cursor: ew-resize !important; -webkit-user-select: none; user-select: none; }
 @media (max-width: 980px) { .side-grip { display: none !important; } }
+
+/* ---- v30 : fenêtre Réglages de taille et de position fixes ----
+   même taille quel que soit l'onglet ; seul le contenu de l'onglet défile, l'en-tête et les onglets restent en place */
+.dlg.settings {
+  width: min(680px, calc(100vw - 24px));
+  height: min(720px, calc(100dvh - 24px));
+  max-height: none; overflow: hidden;
+  position: fixed; inset: 0; margin: auto;
+}
+.settings .dlg-body { height: 100%; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; gap: 0; padding-bottom: 0; }
+.settings header { position: static; flex: none; padding: 0 0 10px; }
+.settings .st-tabs { position: static; flex: none; top: auto; }
+.settings .st-pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0 -18px; padding: 14px 18px 18px; }
