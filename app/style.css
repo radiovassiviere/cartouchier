@@ -1133,3 +1133,78 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
 .drag-ghost > .tile.list-ghost .r-name { position: absolute; top: 4px; left: 9px; right: 9px; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drag-ghost > .tile.list-ghost .r-note { opacity: .6; border-radius: 8px; background: var(--field); border: 1px solid var(--line); color: var(--ink); padding: 6px 9px; font-size: 13px; resize: none; }
 .drag-ghost > .tile.list-ghost .r-dot, .drag-ghost > .tile.list-ghost .gear, .drag-ghost > .tile.list-ghost .t-el, .drag-ghost > .tile.list-ghost .t-rem { visibility: hidden; }
+
+/* ---- v34 : effets par tuile, repris de la version perdue (2-3 décembre) ---- */
+/* ---- Onglet Effets ---- */
+.ed-tabs button.fxon::after { content: " •"; color: var(--green); }
+.fx-bar { display: flex; align-items: center; gap: 8px; }
+.fx-bar select {
+  flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 10px; color: var(--ink); font-size: 13px;
+}
+#fxAB.on { background: var(--amber); border-color: var(--amber); color: #111; }
+/* chaîne de modules : entrée -> [EQ ⇄ Compresseur] -> Limiteur */
+.fx-chain { display: flex; align-items: stretch; gap: 4px; }
+.fx-card {
+  flex: 1; position: relative; display: flex; flex-direction: column; gap: 1px;
+  text-align: left; padding: 7px 8px; border-radius: 10px; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line); color: var(--mute);
+}
+.fx-card .pw {
+  position: absolute; bottom: 5px; right: 5px;
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; border: 1px solid var(--line-hi); color: var(--mute2);
+}
+.fx-card .pw:hover { border-color: var(--ink); }
+.fx-card.on .pw { background: var(--green); border-color: var(--green); color: #0b0c0e; }
+.fx-card .nm { font-size: 12px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-card:not(.on) .nm { color: var(--mute); }
+.fx-card .st { padding-right: 20px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-card.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.fx-swap {
+  flex: none; width: 22px; border: 0; background: transparent; color: var(--mute); cursor: pointer; padding: 0; font-size: 14px;
+}
+.fx-swap:hover { color: var(--ink); }
+.fx-arrow { flex: none; align-self: center; color: var(--mute2); font-size: 16px; }
+.fx-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fx-tools [hidden] { display: none; }
+.fx-save { display: flex; gap: 6px; }
+.fx-save[hidden] { display: none; }
+.fx-save input {
+  flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 10px; color: var(--ink); font-size: 16px;
+}
+.fx-mod[hidden] { display: none; }
+.fx-mod-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fx-mod-head select {
+  max-width: 55%; background: var(--field); border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 8px; color: var(--ink); font-size: 13px;
+}
+#eqBody, #compBody, #limBody { display: flex; flex-direction: column; gap: 10px; }
+#eqBody.off .fx-graph, #limBody.off { opacity: .5; }
+.fx-graph { position: relative; height: 210px; border-radius: 8px; overflow: hidden; background: var(--well); border: 1px solid var(--line); touch-action: none; }
+.fx-graph.small { height: 120px; }
+.fx-graph.dyn { height: 190px; }
+.fx-graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.eq-bands { display: flex; gap: 4px; }
+.eq-bands .eb {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 5px 0;
+  border-radius: 7px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink);
+  font-size: 12px; font-weight: 650; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.eq-bands .eb i { width: 8px; height: 8px; border-radius: 50%; background: var(--bc); }
+.eq-bands .eb span { color: var(--mute); font-weight: 400; }
+.eq-bands .eb.off { opacity: .45; }
+.eq-bands .eb.off i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--bc); }
+.eq-bands .eb.sel { border-color: var(--bc); box-shadow: inset 0 0 0 1px var(--bc); opacity: 1; }
+.eq-band { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel2) 60%, transparent); border: 1px solid var(--line); }
+.eq-band.off .slider, .eq-band.off #ebSlopeRow { opacity: .5; }
+.eq-band [hidden] { display: none; }
+.eq-band .check-inline { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.eq-band select {
+  flex: 1; background: var(--field); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 8px; color: var(--ink); font-size: 13px;
+}
+#ebSlope { flex: 1; }
+@media (max-width: 560px) { .fx-graph { height: 180px; } .fx-card .st { display: none; } }
+
