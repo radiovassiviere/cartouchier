@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="35">
-<link rel="stylesheet" href="app/style.css?v=35">
+<meta name="app-version" content="36">
+<link rel="stylesheet" href="app/style.css?v=36">
 </head>
 <body>
 <header class="top">
@@ -136,6 +136,7 @@
           </div>
           <div class="wave lswave"><canvas id="lsWave"></canvas></div>
           <div class="ls-foot"><span id="lsCur"></span><span id="lsRem"></span></div>
+          <p class="hint" id="silInfo" hidden></p>
           <p class="hint">Cliquez sur la forme d'onde pour placer le curseur, avant ou pendant la lecture. La forme d'onde montre le niveau après volume et normalisation (en rouge : au-delà de 0 dBFS).</p>
         </section>
         <section class="side-sec">
@@ -392,6 +393,18 @@
     <label class="row">Fondu enchaîné de la file d'attente <input id="xfade" type="number" min="0" max="20" step="0.1"> s</label>
     <p class="hint">0 s : les sons de la file s'enchaînent sans blanc et sans chevauchement. Au-delà, ils se croisent en fondu (⤫ dans la zone En cours).</p>
     <label class="row">Décompte en rouge sous <input id="endWarn" type="number" min="0" max="120" step="1"> s de la fin</label>
+    <h3>Silence au début des sons</h3>
+    <label class="row check"><input type="checkbox" id="skipSil"> Sauter le silence au début des sons : la lecture démarre à l'arrivée réelle du son</label>
+    <label class="row">Seuil de silence
+      <select id="silDb">
+        <option value="-70">−70 dB (très sensible)</option>
+        <option value="-60">−60 dB</option>
+        <option value="-50">−50 dB (conseillé)</option>
+        <option value="-40">−40 dB</option>
+        <option value="-30">−30 dB (souffle, bruit de fond)</option>
+      </select>
+    </label>
+    <p class="hint">Les fichiers ne sont pas modifiés. Le silence ignoré apparaît hachuré sur la forme d'onde de l'onglet Écoute, et les durées affichées en tiennent compte.</p>
     </section>
     <section class="st-pane" data-pane-st="audio">
     <div class="outs">
@@ -424,14 +437,14 @@
     </section>
     <section class="st-pane" data-pane-st="backup">
     <div class="bk-box">
-      <div class="row"><span>Fichier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
+      <div class="row"><span>Sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
       <div class="row">
-        <button type="button" id="bkChoose" class="btn small" title="Choisir le dossier et le nom du fichier où le Cartouchier se sauvegarde en continu">Choisir l'emplacement…</button>
-        <button type="button" id="bkOpen" class="btn small" title="Reprendre un fichier de sauvegarde déjà créé : son contenu est chargé, puis il est tenu à jour">Utiliser un fichier existant…</button>
+        <button type="button" id="bkChoose" class="btn small" title="Choisir un dossier vide où le Cartouchier se sauvegarde en continu (réglages + sons en fichiers audio)">Choisir un dossier…</button>
+        <button type="button" id="bkOpen" class="btn small" title="Reprendre un dossier de sauvegarde déjà créé (par exemple sur un autre ordinateur) : son contenu est chargé à la place du contenu actuel, puis il est tenu à jour">Reprendre une sauvegarde existante…</button>
         <button type="button" id="bkAuth" class="btn small primary" hidden>Autoriser l'accès</button>
         <button type="button" id="bkNow" class="btn small" hidden>Sauvegarder maintenant</button>
-        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu du fichier de sauvegarde à la place du contenu actuel">Restaurer depuis ce fichier</button>
-        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder dans ce fichier (le fichier n'est pas effacé)">Arrêter</button>
+        <button type="button" id="bkRestore" class="btn small" hidden title="Recharger le contenu de la sauvegarde à la place du contenu actuel">Restaurer depuis la sauvegarde</button>
+        <button type="button" id="bkStop" class="btn small danger" hidden title="Ne plus sauvegarder à cet endroit (rien n'est effacé)">Arrêter</button>
       </div>
       <p class="hint" id="bkHint"></p>
     </div>
@@ -449,6 +462,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=35"></script>
+<script src="app/app.js?v=36"></script>
 </body>
 </html>

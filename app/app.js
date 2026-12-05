@@ -199,11 +199,11 @@ function newTile(slot, cols) {
 const MAX_COLS = 16, MAX_ROWS = 16;
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
-  fxPresets: [],
+  fxPresets: [], skipSilence: false, silenceDb: -50,
   outputId: '', cueOutputId: '', ui: { left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' },
 };
 function normalize(s) {
-  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], outputId: '', cueOutputId: '' }, s);
+  const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], fxPresets: [], skipSilence: false, silenceDb: -50, outputId: '', cueOutputId: '' }, s);
   out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue', fxMod: 'eq' }, s.ui || {});
   if (!Array.isArray(out.fxPresets)) out.fxPresets = [];
   out.shortcuts = normalizeShortcuts(s.shortcuts);
@@ -279,7 +279,34 @@ let dragView = null;   // { arr, keys, dest:Set }
 const tileAt = i => (dragView ? dragView.arr[i] : curSet().tiles[i]) || null;
 const slotOf = id => (dragView ? dragView.arr : curSet().tiles).findIndex(t => t && t.id === id);
 const tileEnd = t => (t.trimEnd > 0 ? t.trimEnd : t.duration);
-const tileLen = t => Math.max(0, tileEnd(t) - (t.trimStart || 0));
+// Silence de début (option globale) : la lecture démarre à l'arrivée réelle du son.
+// Le silence est détecté sur le fichier (premier échantillon au-dessus du seuil), avec 10 ms de marge.
+const silCache = new WeakMap();
+function leadSilence(buf, from) {
+  const db = state.silenceDb != null ? state.silenceDb : -50, thr = Math.pow(10, db / 20);
+  let m = silCache.get(buf);
+  if (!m) silCache.set(buf, (m = new Map()));
+  const k = from + '|' + db;
+  if (m.has(k)) return m.get(k);
+  const sr = buf.sampleRate, i0 = Math.max(0, Math.floor(from * sr));
+  let hit = buf.length;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = i0; i < hit; i++) if (d[i] > thr || d[i] < -thr) { hit = i; break; }
+  }
+  const r = hit >= buf.length ? from : Math.max(from, hit / sr - 0.01);   // son entièrement silencieux : on ne saute rien
+  m.set(k, r);
+  return r;
+}
+// Début effectif de lecture : point de début, ou arrivée du son si l'option est active
+function tileStart(t) {
+  const s = t.trimStart || 0;
+  if (!state.skipSilence) return s;
+  const buf = buffers.get(t.fileId);
+  if (!buf) return s;
+  return clamp(leadSilence(buf, s), s, Math.max(s, tileEnd(t) - 0.05));
+}
+const tileLen = t => Math.max(0, tileEnd(t) - tileStart(t));
 const tileName = t => (t ? t.name || stripExt(t.fileName) || 'Sans titre' : '');
 const stopFade = t => (t && t.stopMode === 'fade' ? (t.fadeOut || 0) : 0);
 
@@ -619,8 +646,9 @@ function activeVoice(id) {
   for (const x of fading) if (x.tileId === id) f = x;
   return f;
 }
-function voicePos(v) {
-  const el = v.ctx.currentTime - v.startTime;
+function voicePos(v) { return posAt(v, v.ctx.currentTime); }
+function posAt(v, time) {
+  const el = time - v.startTime;
   if (el < 0) return v.offset;
   let p = v.offset + el;
   if (v.loop) {
@@ -684,7 +712,7 @@ function startTile(t, opts = {}) {
     }
   }
   const now = Math.max(opts.when || 0, ctx.currentTime + 0.005);
-  const start = clamp(t.trimStart || 0, 0, buf.duration);
+  const start = clamp(tileStart(t), 0, buf.duration);
   const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
   let offset = start;
   let queue = opts.queue || [];
@@ -715,16 +743,18 @@ function startTile(t, opts = {}) {
   if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(now, offset); }
   else src.start(now, offset, end - offset);
   const fi = opts.fadeIn != null ? opts.fadeIn : Math.max(t.fadeIn || 0, crossIn);
+  let fiEnd = 0;
   if (fi > 0 && (offset === start || opts.fadeIn != null || crossIn)) {
     n.fade.gain.setValueAtTime(0, now);
     n.fade.gain.linearRampToValueAtTime(1, now + fi);
+    fiEnd = now + fi;
   } else n.fade.gain.setValueAtTime(1, now);
   if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
     const stopAt = now + (end - offset);
     const fs = Math.max(now + fi, stopAt - t.fadeOut);
     if (fs < stopAt) { n.fade.gain.setValueAtTime(1, fs); n.fade.gain.linearRampToValueAtTime(0, stopAt); }
   }
-  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop, queue, launched: false, autoQ, xfade: ls ? Math.max(0, +ls.xfade || 0) : null });
+  const voice = Object.assign(n, { tileId: t.id, src, startTime: now, offset, start, end, loop, queue, launched: false, fiEnd, autoQ, xfade: ls ? Math.max(0, +ls.xfade || 0) : null });
   src.onended = () => voiceEnded(voice);
   const old = voices.get(t.id);
   if (old && old !== voice) { // même son déjà en cours (ex. mis en file après lui-même)
@@ -753,6 +783,61 @@ function voiceEnded(voice) {
   }
   disconnectChain(voice);
 }
+// Réglages modifiés pendant la lecture : le son à l'antenne suit en direct
+// (boucle, début/fin, fondu de fin, fichier édité…). `map` convertit l'ancienne
+// position de lecture en nouvelle (ex. après une coupe dans le fichier).
+function liveSync(t, map) {
+  if (!t) return;
+  if (map && paused.has(t.id)) paused.set(t.id, map(paused.get(t.id)));
+  const v = voices.get(t.id);
+  const buf = v && buffers.get(t.fileId);
+  if (!v || !buf || v.launched || !ctx) { renderPills(); return; }
+  const start = clamp(tileStart(t), 0, buf.duration);
+  const end = t.trimEnd > 0 ? clamp(t.trimEnd, start + 0.01, buf.duration) : buf.duration;
+  const when = Math.max(ctx.currentTime + 0.01, v.startTime);
+  const loop = !!t.loop && !listSetOf(t.id);
+  let pos = posAt(v, when);
+  if (map) pos = map(pos);
+  pos = clamp(pos, 0, buf.duration);
+  if (loop) { if (pos >= end) pos = start; }
+  else if (pos >= end - 0.01) {   // la nouvelle fin est déjà dépassée : le son s'arrête
+    stopVoice(t.id, Math.min(stopFade(t), 0.3), true);
+    return;
+  }
+  // nouvelle source, calée à l'échantillon près sur l'ancienne
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(v.fade);
+  if (loop) { src.loop = true; src.loopStart = start; src.loopEnd = end; src.start(when, pos); }
+  else src.start(when, pos, end - pos);
+  const old = v.src;
+  old.onended = () => { try { old.disconnect(); } catch (e) { /* rien */ } };
+  try { old.stop(when); } catch (e) { /* rien */ }
+  Object.assign(v, { src, startTime: when, offset: pos, start, end, loop });
+  src.onended = () => voiceEnded(v);
+  // enveloppe : fin du fondu d'entrée éventuel, puis fondu de fin recalculé
+  const g = v.fade.gain;
+  if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(when);
+  else { const cur = g.value; g.cancelScheduledValues(when); g.setValueAtTime(cur, when); }
+  const up = Math.max(v.fiEnd || 0, when + 0.03);
+  g.linearRampToValueAtTime(1, up);
+  if (!loop && t.fadeAtEnd && t.stopMode === 'fade' && t.fadeOut > 0) {
+    const stopAt = when + (end - pos);
+    const fs = Math.max(up, stopAt - t.fadeOut);
+    if (fs < stopAt) { g.setValueAtTime(1, fs); g.linearRampToValueAtTime(0, stopAt); }
+  }
+  refreshTile(t.id);
+  renderPills();
+}
+// Solo activé pendant la lecture : les autres sons s'effacent
+function applySolo(t) {
+  if (!t || !t.solo || !voices.has(t.id)) return;
+  for (const id of [...voices.keys()]) {
+    if (id === t.id) continue;
+    stopVoice(id, Math.max(stopFade(tileById(id)), 0.05));
+  }
+}
+
 // advance = true : un arrêt manuel passe au son suivant de la file
 function stopVoice(id, fadeSec, advance) {
   const v = voices.get(id);
@@ -2370,7 +2455,10 @@ async function applyEdit(op) {
   let nb;
   try { nb = editBuffer(buf, op, sel.a, sel.b); }
   catch (e) { toast('Sélection trop longue ou trop courte pour cette opération'); return; }
-  stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
+  stopPreview();
+  const a = sel.a, b = sel.b;
+  const map = op === 'cut' ? (x => (x <= a ? x : x >= b ? x - (b - a) : a))
+    : op === 'keep' ? (x => x - a) : null;
   const fileId = await putFile({ name: stripExt(t.fileName) + ' (édité).wav', type: 'audio/wav', data: encodeWav(nb) });
   buffers.set(fileId, nb);
   t.history = [...(t.history || []), t.fileId].slice(-20);
@@ -2388,6 +2476,7 @@ async function applyEdit(op) {
   if (t.trimEnd >= t.duration - 0.005) t.trimEnd = 0;
   if (t.trimStart >= tileEnd(t) - 0.05) t.trimStart = 0;
   view = null;
+  liveSync(t, map || (x => x));
   save(); gcFiles();
   refreshTile(t.id); fillEditor();
 }
@@ -2397,12 +2486,13 @@ async function undoEdit(toOriginal) {
   const target = toOriginal ? t.history[0] : t.history[t.history.length - 1];
   try {
     const buf = await loadBuffer(target);
-    stopVoice(t.id, 0.02); paused.delete(t.id); stopPreview();
+    stopPreview();
     t.history = toOriginal ? [] : t.history.slice(0, -1);
     t.fileId = target;
     t.duration = buf.duration;
     t.trimStart = 0; t.trimEnd = 0;
     sel = null; view = null;
+    liveSync(t);
     save(); gcFiles(); refreshTile(t.id); fillEditor();
   } catch (e) { toast('Version précédente introuvable'); }
 }
@@ -2484,6 +2574,7 @@ function segSet(id, val) {
   document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
 }
 function edChanged() { save(); if (edId) refreshTile(edId); }
+function liveChanged() { edChanged(); liveSync(edTile()); }
 function renderSwatches() {
   const t = edTile();
   const cur = t ? t.color.toLowerCase() : '';
@@ -2552,9 +2643,9 @@ function lsPlay(from) {
   const t = edTile();
   if (!t || !buffers.has(t.fileId)) return;
   wake();
-  const start = t.trimStart || 0, end = tileEnd(t);
+  const lo = t.trimStart || 0, start = tileStart(t), end = tileEnd(t);
   let pos = from != null ? from : (lsCursor != null ? lsCursor : start);
-  if (pos < start || pos >= end - 0.02) pos = start;
+  if (pos < lo || pos >= end - 0.02) pos = start;
   if (lsTarget() === 'air') {
     const v = voices.get(t.id);
     const q = v ? v.queue : undefined;
@@ -2604,8 +2695,17 @@ function drawLsWave() {
   g.fillStyle = 'rgba(0,0,0,.6)';
   if (xs > 0) g.fillRect(0, 0, xs, H);
   if (xe < W) g.fillRect(xe, 0, W - xe, H);
+  // silence de début ignoré (option globale) : zone hachurée
+  const ts = tileStart(t), xk = X(ts);
+  if (xk > xs + 1) {
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(xs, 0, xk - xs, H);
+    g.fillStyle = 'rgba(245,180,0,.35)';
+    for (let x = xs - H; x < xk; x += 8 * dpr) { g.save(); g.beginPath(); g.rect(xs, 0, xk - xs, H); g.clip(); g.beginPath(); g.moveTo(x, H); g.lineTo(x + H, 0); g.lineTo(x + H + 2 * dpr, 0); g.lineTo(x + 2 * dpr, H); g.fill(); g.restore(); }
+  }
+  const silEl = $('#silInfo');
+  if (silEl) { silEl.hidden = !(ts > (t.trimStart || 0) + 0.001); silEl.textContent = `Silence de début ignoré : ${fmtPrecise(ts - (t.trimStart || 0))} (Réglages › Lecture)`; }
   // curseur (blanc, pointillé) et tête de lecture (vert antenne, jaune pré-écoute)
-  const cur = lsCursor != null ? lsCursor : (t.trimStart || 0);
+  const cur = lsCursor != null ? lsCursor : ts;
   g.fillStyle = '#fff';
   for (let y = 0; y < H; y += 6 * dpr) g.fillRect(X(cur) - dpr / 2, y, dpr, 3 * dpr);
   g.beginPath(); g.moveTo(X(cur) - 5 * dpr, 0); g.lineTo(X(cur) + 5 * dpr, 0); g.lineTo(X(cur), 6 * dpr); g.fill();
@@ -3323,10 +3423,10 @@ function bindEditor() {
     fillNorm(); volChanged(); edChanged();
   });
   // Comportement : boutons-icônes
-  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); });
-  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); });
-  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); edChanged(); });
-  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); });
+  $('#tgHold').addEventListener('click', () => { const t = T(); t.hold = !t.hold; fillToggles(); edChanged(); renderPills(); });
+  $('#tgSolo').addEventListener('click', () => { const t = T(); t.solo = !t.solo; fillToggles(); edChanged(); applySolo(t); renderPills(); });
+  $('#tgLoop').addEventListener('click', () => { const t = T(); t.loop = !t.loop; fillToggles(); liveChanged(); });
+  $('#tgPause').addEventListener('click', () => { const t = T(); t.mode = t.mode === 'pause' ? 'toggle' : 'pause'; fillToggles(); edChanged(); renderPills(); });
   // Écoute
   $('#lsTarget').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -3365,11 +3465,11 @@ function bindEditor() {
     const t = T();
     t.stopMode = b.dataset.v;
     if (t.stopMode === 'fade' && !(t.fadeOut > 0)) t.fadeOut = 1.5;
-    fillEditor(); edChanged();
+    fillEditor(); liveChanged();
   });
-  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; edChanged(); });
+  $('#edFadeAtEnd').addEventListener('change', e => { T().fadeAtEnd = e.target.checked; liveChanged(); });
   $('#edFadeIn').addEventListener('input', e => { T().fadeIn = clamp(+e.target.value || 0, 0, 30); edChanged(); });
-  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); edChanged(); });
+  $('#edFadeOut').addEventListener('input', e => { T().fadeOut = clamp(+e.target.value || 0, 0, 30); liveChanged(); });
   $('#edNotes').addEventListener('input', e => {
     T().notes = e.target.value;
     $('#notesTab').classList.toggle('has', !!e.target.value.trim());
@@ -3399,7 +3499,7 @@ function bindEditor() {
     pickTarget = { set: f.set, slot: f.slot };
     $('#filePick').click();
   });
-  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); edChanged(); });
+  $('#edTrimReset').addEventListener('click', () => { const t = T(); t.trimStart = 0; t.trimEnd = 0; updateEditInfo(); drawWave(); liveChanged(); });
   $('#edPreview').addEventListener('click', lsToggle);
   armed($('#edDelete'), 'Confirmer la suppression', () => {
     const f = findTile(edId);
@@ -3432,7 +3532,7 @@ function bindEditor() {
   armed($('#edOrig'), 'Confirmer', () => undoEdit(true));
 
   // Compression
-  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); });
+  $('#cOn').addEventListener('change', e => { T().comp.on = e.target.checked; compChanged(true); renderPills(); });
   $('#cPreset').addEventListener('change', e => {
     const c = T().comp, p = COMP_PRESETS[e.target.value];
     c.preset = e.target.value;
@@ -3487,7 +3587,7 @@ function bindEditor() {
   const up = () => {
     if (!drag) return;
     if (drag.kind === 'sel' && sel && sel.b - sel.a < 0.005) sel = null;
-    if (drag.kind === 'trim') edChanged();
+    if (drag.kind === 'trim') liveChanged();
     drag = null;
     updateEditInfo(); drawWave();
   };
@@ -3783,24 +3883,41 @@ async function exportAll() {
   } catch (e) { console.warn(e); toast('Export impossible'); }
 }
 async function importFile(file, quiet) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { toast('Fichier de sauvegarde invalide'); return false; }
+  return importData(data, async f => (f.data != null ? b64ToAb(f.data) : null));
+}
+// Charge une sauvegarde : `getData(f)` renvoie le contenu audio de chaque son (ArrayBuffer ou null).
+// Tous les sons sont lus d'abord : le contenu actuel n'est remplacé que si la lecture a abouti.
+async function importData(data, getData) {
   try {
-    const data = JSON.parse(await file.text());
     if (!data || data.app !== 'cartouchier' || !data.state) throw new Error('format');
+    const entries = Object.entries(data.files || {});
+    const loaded = [];
+    let missing = 0, k = 0;
+    for (const [id, f] of entries) {
+      if (++k % 5 === 0) toast(`Chargement des sons… ${k}/${entries.length}`);
+      let ab = null;
+      try { ab = await getData(f); } catch (e) { ab = null; }
+      if (!ab) { missing++; continue; }
+      loaded.push([id, { name: f.name, type: f.type, data: ab }]);
+    }
+    const st = normalize(data.state);
     stopAll(0); stopPreview();
     edId = null; sel = null; view = null;
-    buffers.clear(); failed.clear(); memFiles.clear(); b64Cache.clear(); picked.clear();
+    buffers.clear(); failed.clear(); memFiles.clear(); b64Cache.clear(); picked.clear(); bkMeta.clear();
     if (persist) { try { await DB.clear('files'); } catch (e) { persist = false; } }
-    for (const [id, f] of Object.entries(data.files || {})) {
-      const rec = { name: f.name, type: f.type, data: b64ToAb(f.data) };
+    for (const [id, rec] of loaded) {
+      bkMeta.set(id, { name: rec.name, type: rec.type });
       if (persist) { try { await DB.put('files', id, rec); continue; } catch (e) { persist = false; } }
       memFiles.set(id, rec);
     }
-    state = normalize(data.state);
+    state = st;
     master.gain.value = dbToGain(state.masterDb);
     cueMaster.gain.value = dbToGain(state.cueDb);
     syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme(); applySideWidths(); applyShortcutLabels();
     save(); render(); fillEditor(); updateStatus(); menuDlg.close();
-    toast('Sauvegarde chargée');
+    toast(missing ? `Sauvegarde chargée · ${missing} son(s) introuvable(s) dans la sauvegarde` : 'Sauvegarde chargée');
     preload();
     return true;
   } catch (e) { console.warn(e); toast('Fichier de sauvegarde invalide'); return false; }
@@ -3818,6 +3935,7 @@ function openSettings(tab) {
   // chaque partie est protégée : la fenêtre s'ouvre même si l'une d'elles échoue
   const steps = [
     () => { $('#fadeAll').value = state.fadeAll; $('#xfade').value = state.xfade || 0; $('#endWarn').value = state.endWarn != null ? state.endWarn : 10; },
+    () => { $('#skipSil').checked = !!state.skipSilence; $('#silDb').value = String(state.silenceDb != null ? state.silenceDb : -50); $('#silDb').disabled = !state.skipSilence; },
     () => { $('#themeName').value = ''; fillThemeUI(); },
     bkUI,
     () => { $('#cueVol').value = state.cueDb; $('#cueVolOut').textContent = fmtDb(state.cueDb); },
@@ -3883,6 +4001,9 @@ function bindSettingsDrag() {
 function bindMenuControls() {
   bindSettingsDrag();
   $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
+  const silChanged = () => { $('#silDb').disabled = !state.skipSilence; save(); render(); fillEditor(); renderPills(); };
+  $('#skipSil').addEventListener('change', e => { state.skipSilence = e.target.checked; silChanged(); });
+  $('#silDb').addEventListener('change', e => { state.silenceDb = +e.target.value; silChanged(); });
   $('#xfade').addEventListener('input', e => { state.xfade = clamp(+e.target.value || 0, 0, 20); save(); renderPills(); });
   for (const [id, field, pick] of OUT_FIELDS) {
     $(id).addEventListener('change', e => {
@@ -4372,11 +4493,20 @@ async function preload() {
   }
 }
 
-// ---------- Sauvegarde permanente dans un fichier (Chrome / Edge) ----------
+// ---------- Sauvegarde permanente (Chrome / Edge) ----------
 // L'emplacement est choisi une fois ; ensuite chaque modification y est écrite
 // automatiquement (quelques secondes après la dernière modification).
-const CAN_FS = typeof window.showSaveFilePicker === 'function';
-const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '' };
+// Format dossier (recommandé) : <dossier>/cartouchier.json (sets, réglages, notes)
+// + <dossier>/sons/<id>__<nom du fichier> (les sons tels quels, écrits une seule fois).
+// Un son n'est jamais modifié sur place (une édition crée un nouveau son) : seuls les nouveaux sons
+// sont écrits, et ceux qui ne servent plus sont retirés. L'ancien format (un seul .json) reste géré.
+// Fiabilité : un fichier écrit en échec est retiré (jamais de son vide ou tronqué pris pour bon),
+// cartouchier.json est écrit en dernier, et en cas d'échec un nouvel essai est automatique.
+const CAN_FS = typeof window.showDirectoryPicker === 'function';
+const BK_JSON = 'cartouchier.json', BK_DIR = 'sons';
+const bk = { handle: null, perm: 'none', dirty: false, timer: null, writing: false, last: 0, error: '', progress: '', retries: 0 };
+const bkMeta = new Map();   // id -> { name, type } des sons (pour réécrire le .json sans relire l'audio)
+const isFolder = () => !!(bk.handle && bk.handle.kind === 'directory');
 const b64Cache = new Map();   // sons déjà encodés, pour ne pas tout réencoder à chaque sauvegarde
 async function fileB64(id) {
   if (b64Cache.has(id)) return b64Cache.get(id);
@@ -4401,9 +4531,88 @@ async function buildBackupBlob() {
   for (const id of [...b64Cache.keys()]) if (!used.has(id)) b64Cache.delete(id);
   return new Blob(parts, { type: 'application/json' });
 }
+const EXT_OF = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/aiff': 'aiff', 'audio/x-aiff': 'aiff',
+  'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/webm': 'webm' };
+function soundFileName(id, rec) {
+  let n = String(rec.name || 'son').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || 'son';
+  if (!/\.[a-z0-9]{2,4}$/i.test(n)) n += '.' + (EXT_OF[rec.type] || 'audio');
+  if (n.length > 90) { const ext = n.slice(n.lastIndexOf('.')); n = n.slice(0, 90 - ext.length) + ext; }
+  return id + '__' + n;
+}
+async function readFolderJson(dir) {
+  try {
+    const fh = await dir.getFileHandle(BK_JSON);
+    return JSON.parse(await (await fh.getFile()).text());
+  } catch (e) { return null; }
+}
+// écrit un fichier en entier, ou rien : en cas d'échec, l'écriture est annulée
+async function writeWhole(fh, data) {
+  const w = await fh.createWritable();
+  try { await w.write(data); await w.close(); }
+  catch (e) { try { await w.abort(); } catch (err) { /* rien */ } throw e; }
+}
+async function writeFolder(dir) {
+  const used = usedFileIds();
+  const sons = await dir.getDirectoryHandle(BK_DIR, { create: true });
+  const have = new Map();   // id -> nom du fichier déjà présent (et complet)
+  for await (const [name, h] of sons.entries()) {
+    if (h.kind !== 'file' || !name.includes('__')) continue;
+    let size = 1;
+    try { size = (await h.getFile()).size; } catch (e) { /* illisible : on le réécrit */ size = 0; }
+    if (size > 0) have.set(name.slice(0, name.indexOf('__')), name);
+    else { try { await sons.removeEntry(name); } catch (e) { /* rien */ } }   // fichier vide (écriture interrompue)
+  }
+  if (!bkMeta.size) {        // première écriture depuis l'ouverture : on reprend les noms du .json existant
+    const prev = await readFolderJson(dir);
+    if (prev && prev.files) for (const [id, f] of Object.entries(prev.files)) bkMeta.set(id, { name: f.name, type: f.type });
+  }
+  const files = {};
+  const todo = [...used].filter(id => !have.has(id) || !bkMeta.has(id));
+  let k = 0;
+  for (const id of used) {
+    let name = have.get(id);
+    if (!name || !bkMeta.has(id)) {
+      const rec = await getFile(id);
+      if (!rec) continue;
+      bkMeta.set(id, { name: rec.name, type: rec.type });
+      if (!name) {
+        k++; bk.progress = todo.length > 1 ? ` (${k}/${todo.length})` : ''; bkUI();
+        name = soundFileName(id, rec);
+        const fh = await sons.getFileHandle(name, { create: true });
+        try { await writeWhole(fh, rec.data); }
+        catch (e) { try { await sons.removeEntry(name); } catch (err) { /* rien */ } throw e; }
+        have.set(id, name);
+      }
+    }
+    const m = bkMeta.get(id);
+    files[id] = { name: m.name, type: m.type, path: BK_DIR + '/' + name };
+  }
+  bk.progress = '';
+  const json = JSON.stringify({ app: 'cartouchier', version: 4, savedAt: new Date().toISOString(), state, files });
+  const jh = await dir.getFileHandle(BK_JSON, { create: true });
+  await writeWhole(jh, new Blob([json], { type: 'application/json' }));
+  // sons qui ne servent plus (supprimés ou remplacés par une version éditée)
+  for (const [id, name] of have) {
+    if (used.has(id)) continue;
+    try { await sons.removeEntry(name); } catch (e) { /* rien */ }
+    bkMeta.delete(id);
+  }
+}
+async function importFolder(dir) {
+  const data = await readFolderJson(dir);
+  if (!data) { toast(`Aucune sauvegarde (${BK_JSON}) dans ce dossier`); return false; }
+  return importData(data, async f => {
+    if (f.data != null) return b64ToAb(f.data);
+    if (!f.path) return null;
+    const parts = f.path.split('/');
+    let d = dir;
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+    return (await (await d.getFileHandle(parts[parts.length - 1])).getFile()).arrayBuffer();
+  });
+}
 async function bkInit() {
-  if (!CAN_FS) { bkUI(); return; }
   try { bk.handle = (await DB.get('kv', 'backupHandle')) || null; } catch (e) { bk.handle = null; }
+  if (bk.handle && typeof bk.handle.queryPermission !== 'function') bk.handle = null;
   if (bk.handle) {
     try { bk.perm = await bk.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { bk.perm = 'prompt'; }
   }
@@ -4423,17 +4632,12 @@ async function writeBackup() {
   try { bk.perm = await bk.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { bk.perm = 'prompt'; }
   if (bk.perm !== 'granted') { bkUI(); return; }
   bk.writing = true; bk.dirty = false; bkUI();
-  let w = null;
   try {
-    const blob = await buildBackupBlob();
-    w = await bk.handle.createWritable();
-    await w.write(blob);
-    await w.close();
-    w = null;
+    if (isFolder()) await writeFolder(bk.handle);
+    else await writeWhole(bk.handle, await buildBackupBlob());   // ancien format : un seul fichier .json
     bk.last = Date.now(); bk.error = ''; bk.retries = 0;
   } catch (e) {
     console.warn(e);
-    if (w) { try { await w.abort(); } catch (err) { /* rien */ } }   // ne laisse pas de fichier partiel
     bk.error = (e && (e.message || e.name)) || 'erreur';
     bk.dirty = true;
     // nouvel essai automatique : 5 s, 15 s, 30 s puis toutes les minutes
@@ -4442,56 +4646,64 @@ async function writeBackup() {
     clearTimeout(bk.timer);
     bk.timer = setTimeout(writeBackup, delay * 1000);
   }
-  bk.writing = false;
+  bk.writing = false; bk.progress = '';
   bkUI();
 }
 async function bkAuthorize() {
   if (!bk.handle) return;
   try { bk.perm = await bk.handle.requestPermission({ mode: 'readwrite' }); } catch (e) { /* refusé */ }
   if (bk.perm === 'granted') { bk.dirty = true; await writeBackup(); }
-  else toast('Accès au fichier de sauvegarde refusé');
+  else toast('Accès à la sauvegarde refusé');
   bkUI();
 }
-const BK_TYPES = [{ description: 'Sauvegarde du Cartouchier', accept: { 'application/json': ['.json'] } }];
 async function bkSetHandle(h) {
-  bk.handle = h; bk.perm = 'granted';
-  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce fichier : à refaire à la prochaine ouverture'); }
+  bk.handle = h; bk.perm = 'granted'; bk.error = ''; bk.retries = 0;
+  bkMeta.clear();
+  try { await DB.put('kv', 'backupHandle', h); } catch (e) { toast('Le navigateur ne peut pas retenir ce dossier : à refaire à la prochaine ouverture'); }
+}
+async function pickFolder() {
+  const h = await window.showDirectoryPicker({ id: 'cartouchier-sauvegarde', mode: 'readwrite' });
+  if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted' &&
+      (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('refus');
+  return h;
 }
 async function bkChoose() {
   try {
-    const h = await window.showSaveFilePicker({ suggestedName: 'cartouchier-sauvegarde.json', types: BK_TYPES });
+    const h = await pickFolder();
+    if (await readFolderJson(h)) {
+      toast('Ce dossier contient déjà une sauvegarde : utilisez « Reprendre une sauvegarde existante », ou choisissez un dossier vide');
+      return;
+    }
     await bkSetHandle(h);
     bk.dirty = true;
+    toast(`Sauvegarde permanente dans le dossier « ${h.name} » : copie des sons…`);
     await writeBackup();
-    toast(`Sauvegarde permanente : ${h.name}`);
-  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser cet emplacement'); }
+    if (!bk.error) toast(`Sauvegarde permanente : dossier « ${h.name} »`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce dossier'); }
   bkUI();
 }
 async function bkOpenExisting() {
   try {
-    const [h] = await window.showOpenFilePicker({ types: BK_TYPES, multiple: false });
-    if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Accès au fichier refusé'); return; }
-    const file = await h.getFile();
-    if (file.size > 0) {
-      const ok = await importFile(file, true);
-      if (!ok) return;
-    }
+    const h = await pickFolder();
+    if (!(await importFolder(h))) return;
     await bkSetHandle(h);
     bk.dirty = true;
     await writeBackup();
-    toast(`Sauvegarde permanente : ${h.name}`);
-  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce fichier'); }
+    toast(`Sauvegarde permanente : dossier « ${h.name} »`);
+  } catch (e) { if (e.name !== 'AbortError') toast('Impossible d’utiliser ce dossier'); }
   bkUI();
 }
 async function bkRestore() {
   if (!bk.handle) return;
   try {
     if ((await bk.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
-    await importFile(await bk.handle.getFile());
-  } catch (e) { toast('Lecture du fichier de sauvegarde impossible'); }
+    if (isFolder()) { bkMeta.clear(); await importFolder(bk.handle); }
+    else await importFile(await bk.handle.getFile());
+  } catch (e) { toast('Lecture de la sauvegarde impossible'); }
 }
 function bkStop() {
-  bk.handle = null; bk.dirty = false; clearTimeout(bk.timer);
+  bk.handle = null; bk.dirty = false; bk.error = ''; bk.retries = 0; clearTimeout(bk.timer);
+  bkMeta.clear();
   DB.del('kv', 'backupHandle').catch(() => {});
   bkUI();
 }
@@ -4503,7 +4715,7 @@ function bkUI() {
   let txt = '', cls = '';
   if (has) {
     if (bk.perm !== 'granted') { txt = `Sauvegarde « ${name} » en pause : cliquer pour autoriser`; cls = 'warn'; }
-    else if (bk.writing) txt = 'Sauvegarde…';
+    else if (bk.writing) txt = 'Sauvegarde…' + bk.progress;
     else if (bk.error) { txt = `Échec de la sauvegarde dans « ${name} » (nouvel essai automatique) : cliquer pour réessayer maintenant`; cls = 'warn'; }
     else if (bk.dirty) txt = 'Modifications en attente de sauvegarde…';
     else if (bk.last) txt = `Sauvegardé dans « ${name} » à ${hhmm(bk.last)}`;
@@ -4515,7 +4727,7 @@ function bkUI() {
   updateStatus();
   // Réglages
   if (!$('#bkFile')) return;
-  $('#bkFile').textContent = has ? name : 'aucun';
+  $('#bkFile').textContent = has ? (isFolder() ? '📁 ' + name : name + ' (ancien format : un seul fichier)') : 'aucun';
   $('#bkAuth').hidden = !has || bk.perm === 'granted';
   $('#bkNow').hidden = !has || bk.perm !== 'granted';
   $('#bkRestore').hidden = !has;
@@ -4523,11 +4735,12 @@ function bkUI() {
   $('#bkChoose').hidden = !CAN_FS;
   $('#bkOpen').hidden = !CAN_FS;
   $('#bkHint').textContent = !CAN_FS
-    ? 'La sauvegarde permanente dans un fichier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
-    : !has ? 'Choisissez où enregistrer le fichier (par exemple un dossier iCloud ou une clé USB). Ensuite, chaque modification y est sauvegardée automatiquement.'
-      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à ce fichier à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
-        : bk.error ? `Dernière tentative en échec : ${bk.error}. Le Cartouchier réessaie automatiquement ; le contenu reste enregistré dans le navigateur. Si l’échec persiste, vérifiez que le fichier n’a pas été déplacé ou renommé (sinon choisissez à nouveau l’emplacement).`
-        : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. « Utiliser un fichier existant » charge son contenu à la place du contenu actuel.`;
+    ? 'La sauvegarde permanente dans un dossier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
+    : !has ? 'Choisissez un dossier vide (par exemple dans iCloud Drive ou sur une clé USB). Le Cartouchier y range cartouchier.json (sets, réglages, notes) et un sous-dossier « sons » avec les fichiers audio tels quels. Ensuite, chaque modification y est sauvegardée automatiquement.'
+      : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
+        : bk.error ? `Dernière tentative en échec : ${bk.error}. Le Cartouchier réessaie automatiquement ; le contenu reste enregistré dans le navigateur. Si l’échec persiste, vérifiez que le dossier n’a pas été déplacé ou renommé (sinon choisissez-le à nouveau).`
+          : !isFolder() ? 'Ancien format : tout est réécrit dans un seul gros fichier à chaque modification. Cliquez « Choisir un dossier… » pour passer au format dossier (les sons ne sont alors écrits qu’une fois).'
+            : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. Seuls les sons nouveaux ou modifiés sont écrits.`;
 }
 function bindBackup() {
   $('#bkChoose').addEventListener('click', bkChoose);
@@ -4916,7 +5129,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '35';
+const APP_VERSION = '36';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
