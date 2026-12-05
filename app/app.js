@@ -149,6 +149,7 @@ let state = {
 function normalize(s) {
   const out = Object.assign({ current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], outputId: '', cueOutputId: '' }, s);
   out.ui = Object.assign({ left: true, right: true, edTab: 'play', onairH: 76, lsTarget: 'cue' }, s.ui || {});
+  out.shortcuts = normalizeShortcuts(s.shortcuts);
   out.sets = (s.sets || []).map(set => {
     const ns = Object.assign(newSet(set.name || 'Set'), set);
     ns.tiles = (set.tiles || []).map((t, i) => {
@@ -169,16 +170,36 @@ function normalize(s) {
   out.current = clamp(out.current | 0, 0, out.sets.length - 1);
   return out;
 }
-let saveT;
+// Enregistrement de l'état dans le navigateur (IndexedDB), regroupé toutes les 250 ms.
+// En cas d'échec : signalé dans la barre d'état et nouvel essai automatique.
+let saveT = 0, saveRetryT = 0, saveErr = '', saving = false, saveAgain = false;
+const saveListeners = new Set();   // (ok, conservé) après chaque enregistrement
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(async () => {
-    if (!persist) return;
-    try { await DB.put('kv', 'state', JSON.parse(JSON.stringify(state))); }
-    catch (e) { console.warn(e); }
-    scheduleBackup();
-  }, 250);
+  saveT = setTimeout(doSave, 250);
 }
+async function doSave() {
+  clearTimeout(saveT); saveT = 0;
+  clearTimeout(saveRetryT);
+  if (saving) { saveAgain = true; return; }
+  saving = true;
+  let ok = true;
+  if (persist) {
+    try { await DB.put('kv', 'state', JSON.parse(JSON.stringify(state))); saveErr = ''; }
+    catch (e) {
+      console.warn(e); ok = false;
+      saveErr = (e && (e.message || e.name)) || 'erreur inconnue';
+      saveRetryT = setTimeout(doSave, 3000);
+    }
+  }
+  saving = false;
+  try { updateStatus(); } catch (e) { /* pas encore prêt */ }
+  for (const f of saveListeners) { try { f(ok, persist); } catch (e) { console.warn(e); } }
+  scheduleBackup();                          // le fichier de sauvegarde suit, même sans stockage navigateur
+  if (saveAgain) { saveAgain = false; doSave(); }
+}
+// avant de quitter : enregistrer tout de suite ce qui attend
+function flushSave() { if (saveT) doSave(); }
 const curSet = () => state.sets[state.current];
 const cellCount = s => s.cols * s.rows;
 function findTile(id) {
@@ -653,13 +674,18 @@ function tickQueues() {
   const list = [...voices.values()];
   const now = ctx.currentTime;
   for (const v of list) {
-    if (v.loop || v.launched || !v.queue.length) continue;
+    try { tickVoice(v, now); } catch (e) { console.error(e); }
+  }
+}
+function tickVoice(v, now) {
+  {
+    if (v.loop || v.launched || !v.queue.length) return;
     const endAt = v.startTime + (v.end - v.offset);
     const next = tileById(v.queue[0]);
     let xf = Math.max(0, +state.xfade || 0);
     if (xf > 0 && next) xf = Math.min(xf, (v.end - v.offset) / 2, Math.max(0.05, tileLen(next) / 2));
     const startAt = endAt - xf;
-    if (startAt - now >= 0.15) continue;
+    if (startAt - now >= 0.15) return;
     const when = Math.max(startAt, now + 0.005);
     if (xf > 0 && endAt - when > 0.02) {
       const g = v.fade.gain;
@@ -1108,6 +1134,7 @@ function updateStatus() {
   const el = $('#statusLeft');
   const parts = [];
   if (!persist) parts.push('stockage indisponible : les sons ne seront pas conservés');
+  if (saveErr) parts.push(`enregistrement dans le navigateur impossible (${saveErr}) : nouvel essai automatique — exportez une sauvegarde par précaution`);
   let txt = '';
   const blocked = [...sinkBlocked].map(f => outs[f] && outs[f].name).filter(Boolean);
   for (const f of sinkMissing) if (outs[f]) parts.push(`${outs[f].name} : « ${state[f + 'Label'] || 'carte son'} » débranchée, sortie par défaut en attendant`);
@@ -1117,19 +1144,26 @@ function updateStatus() {
   el.classList.toggle('warn', parts.length > 0);
   // la barre du bas reste affichée (elle porte le bouton ＋)
 }
+// Boucle d'affichage : une erreur ponctuelle ne doit jamais l'arrêter (décomptes, pastilles, enchaînements)
+let frameErrAt = 0;
 function frame() {
-  tickQueues();
-  const s = curSet();
-  const n = cellCount(s);
-  const ids = new Set(voices.keys());
-  for (const v of fading) ids.add(v.tileId);
-  for (const id of ids) {
-    const i = slotOf(id);
-    if (i >= 0 && i < n && tileAt(i)) updateProgress(i, tileAt(i));
+  try {
+    tickQueues();
+    const s = curSet();
+    const n = cellCount(s);
+    const ids = new Set(voices.keys());
+    for (const v of fading) ids.add(v.tileId);
+    for (const id of ids) {
+      const i = slotOf(id);
+      if (i >= 0 && i < n && tileAt(i)) updateProgress(i, tileAt(i));
+    }
+    updatePills();
+    if (edId) editorFrame();
+  } catch (e) {
+    if (performance.now() - frameErrAt > 5000) { frameErrAt = performance.now(); console.error(e); }
+  } finally {
+    requestAnimationFrame(frame);
   }
-  updatePills();
-  if (edId) editorFrame();
-  requestAnimationFrame(frame);
 }
 
 // ---------- Panneaux ----------
@@ -1286,12 +1320,12 @@ function deleteSelected() {
   const live = slots.filter(i => isOnAir(s.tiles[i])).length;
   if (live && performance.now() > delConfirmUntil) {   // garde-fou : un son à l'antenne
     delConfirmUntil = performance.now() + 3000;
-    toast(`${live > 1 ? live + ' sons sont' : 'Un son est'} à l’antenne : appuyez de nouveau sur ⌫ pour supprimer quand même`);
+    toast(`${live > 1 ? live + ' sons sont' : 'Un son est'} à l’antenne : recommencez dans les 3 secondes pour supprimer quand même`);
     return;
   }
   delConfirmUntil = 0;
   const n = removeTiles(s, slots);
-  if (n) toast(`${n} cartouche${n > 1 ? 's supprimées' : ' supprimée'} · ⌘Z pour annuler`);
+  if (n) toast(`${n} cartouche${n > 1 ? 's supprimées' : ' supprimée'}${undoHint()}`);
 }
 function undoDelete() {
   const op = trash.pop();
@@ -2223,9 +2257,14 @@ function bindEditor() {
     if (e.key === 'Escape' || e.key === 'Tab') return;
     e.preventDefault(); e.stopPropagation();
     const t = T();
+    if (e.metaKey || e.ctrlKey) return;
     if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey) t.key = '';
-    else if (e.code && !/^(Shift|Alt|Meta|Control|CapsLock|Tab|Enter|Escape|Arrow|F\d)/.test(e.code)) t.key = eventKey(e);
-    else return;
+    else if (e.code && !/^(Shift|Alt|Meta|Control|CapsLock|Tab|Enter|Escape|Arrow|F\d)/.test(e.code)) {
+      const k = eventKey(e);
+      const own = shortcutOwner(k);
+      if (own && own.action) { toast(`${keyLabel(k)} est déjà le raccourci « ${own.action.label} » (Réglages › Raccourcis)`); $('#edKey').blur(); return; }
+      t.key = k;
+    } else return;
     $('#edKey').value = keyLabel(t.key);
     keyMsg(); edChanged();
     $('#edKey').blur();
@@ -2241,7 +2280,7 @@ function bindEditor() {
   armed($('#edDelete'), 'Confirmer la suppression', () => {
     const f = findTile(edId);
     if (!f) return;
-    if (removeTiles(f.set, [f.slot])) toast('Cartouche supprimée · ⌘Z pour annuler');
+    if (removeTiles(f.set, [f.slot])) toast('Cartouche supprimée' + undoHint());
   });
   document.querySelectorAll('.seg.tools button').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
   $('#zoomIn').addEventListener('click', () => {
@@ -2524,7 +2563,7 @@ function bindSetPanel() {
   });
 }
 
-// ---------- Préférences : sorties audio, sauvegarde ----------
+// ---------- Réglages : sorties audio, sauvegarde ----------
 const menuDlg = $('#menuDlg');
 const OUT_FIELDS = [['#outSel', 'outputId', '#outPick'], ['#cueSel', 'cueOutputId', '#cuePick']];
 async function fillOutputs() {
@@ -2633,7 +2672,7 @@ async function importFile(file, quiet) {
     state = normalize(data.state);
     master.gain.value = dbToGain(state.masterDb);
     cueMaster.gain.value = dbToGain(state.cueDb);
-    syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme();
+    syncMaster(); applyOutput(true); applyPanels(); applyOnairH(); applyTheme(); applySideWidths(); applyShortcutLabels();
     save(); render(); fillEditor(); updateStatus(); menuDlg.close();
     toast('Sauvegarde chargée');
     preload();
@@ -2645,18 +2684,27 @@ function syncMaster() {
   $('#masterOut').textContent = (state.masterDb > 0 ? '+' : '') + state.masterDb + ' dB';
 }
 function bindMenu() {
-  $('#menuBtn').addEventListener('click', () => {
-    $('#fadeAll').value = state.fadeAll;
-    $('#xfade').value = state.xfade || 0;
-    $('#endWarn').value = state.endWarn != null ? state.endWarn : 10;
-    $('#themeName').value = '';
-    fillThemeUI();
-    bkUI();
-    $('#cueVol').value = state.cueDb;
-    $('#cueVolOut').textContent = fmtDb(state.cueDb);
-    fillOutputs(); storageHint();
-    menuDlg.showModal();
-  });
+  $('#menuBtn').addEventListener('click', () => openSettings());
+  bindSettingsShell();
+}
+function openSettings(tab) {
+  if (menuDlg.open) return;
+  // chaque partie est protégée : la fenêtre s'ouvre même si l'une d'elles échoue
+  const steps = [
+    () => { $('#fadeAll').value = state.fadeAll; $('#xfade').value = state.xfade || 0; $('#endWarn').value = state.endWarn != null ? state.endWarn : 10; },
+    () => { $('#themeName').value = ''; fillThemeUI(); },
+    bkUI,
+    () => { $('#cueVol').value = state.cueDb; $('#cueVolOut').textContent = fmtDb(state.cueDb); },
+    () => { Promise.resolve(fillOutputs()).catch(e => console.warn(e)); },
+    () => { Promise.resolve(storageHint()).catch(e => console.warn(e)); },
+    fillShortcuts,
+    () => setSettingsTab(tab || state.ui.stTab || 'look'),
+    () => { $('#saveTick').textContent = ''; $('#saveTick').className = 'save-tick'; stPending = null; },
+  ];
+  for (const f of steps) { try { f(); } catch (e) { console.error(e); } }
+  menuDlg.showModal();
+}
+function bindMenuControls() {
   menuDlg.addEventListener('click', e => { if (e.target === menuDlg) menuDlg.close(); });
   $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
   $('#xfade').addEventListener('input', e => { state.xfade = clamp(+e.target.value || 0, 0, 20); save(); renderPills(); });
@@ -2726,6 +2774,95 @@ function bindMenu() {
 }
 
 // ---------- Interactions ----------
+// ---------- Raccourcis de l'application (personnalisables dans Réglages › Raccourcis) ----------
+// Un raccourci s'écrit « Mod+Alt+Shift+touche » : Mod = ⌘ (ou Ctrl), touche = code physique (KeyQ, Escape…)
+// ou « Char:z » pour une lettre combinée avec ⌘ (reconnue quelle que soit la disposition du clavier).
+const ACTIONS = [
+  { id: 'fadeAll',   label: 'Fondu de sortie de tous les sons', def: ['Escape'], run: () => stopAll(state.fadeAll), live: true },
+  { id: 'stopAll',   label: 'Arrêt immédiat de tous les sons', def: ['Shift+Escape'], run: () => stopAll(0), live: true },
+  { id: 'prevSet',   label: 'Set précédent', def: ['ArrowLeft'], run: () => goSet(state.current - 1), repeat: true },
+  { id: 'nextSet',   label: 'Set suivant', def: ['ArrowRight'], run: () => goSet(state.current + 1), repeat: true },
+  { id: 'deleteSel', label: 'Supprimer les cartouches sélectionnées', def: ['Backspace', 'Delete', 'Mod+Backspace'], run: () => deleteSelected() },
+  { id: 'undo',      label: 'Annuler la dernière suppression', def: ['Mod+Char:z'], run: () => undoDelete() },
+  { id: 'selectAll', label: 'Tout sélectionner', def: ['Mod+Char:a'], run: () => setPicked(curSet().tiles.slice(0, cellCount(curSet())).filter(Boolean).map(t => t.id)) },
+  { id: 'deselect',  label: 'Tout désélectionner', def: [], run: () => setPicked([]) },
+  { id: 'editMode',  label: 'Mode édition (activer / désactiver)', def: [], run: () => toggleEditing() },
+  { id: 'leftPanel', label: 'Afficher / masquer la liste des sets', def: [], run: () => togglePanel('left') },
+  { id: 'rightPanel', label: 'Afficher / masquer les réglages du son', def: [], run: () => togglePanel('right') },
+  { id: 'settings',  label: 'Ouvrir les Réglages', def: [], run: () => openSettings() },
+];
+const ACTION_BY_ID = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
+const MOD_KEYS = /^(Shift|Alt|Meta|Control|CapsLock|Fn|OS)/;
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+function comboOf(e, useChar) {
+  const mods = (e.metaKey || e.ctrlKey ? 'Mod+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '');
+  if (useChar) {
+    const k = (e.key || '').toLowerCase();
+    if (k.length !== 1 || k === ' ') return null;
+    return mods + 'Char:' + k;
+  }
+  return e.code ? mods + e.code : null;
+}
+function bindingsOf(id) {
+  const o = state.shortcuts && state.shortcuts[id];
+  return Array.isArray(o) ? o : ACTION_BY_ID[id].def;
+}
+function actionForEvent(e) {
+  const a = comboOf(e, false), b = (e.metaKey || e.ctrlKey) ? comboOf(e, true) : null;
+  for (const act of ACTIONS) {
+    const bs = bindingsOf(act.id);
+    if ((a && bs.includes(a)) || (b && bs.includes(b))) return act;
+  }
+  return null;
+}
+function comboLabel(c) {
+  if (!c) return '';
+  const parts = c.split('+');
+  const key = parts.pop();
+  const m = { Mod: IS_MAC ? '⌘' : 'Ctrl+', Alt: IS_MAC ? '⌥' : 'Alt+', Shift: IS_MAC ? '⇧' : 'Maj+' };
+  const named = { Escape: 'Échap', Backspace: '⌫', Delete: '⌦', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Enter: '↩', Space: 'Espace', Tab: '⇥', Home: '↖', End: '↘', PageUp: '⇞', PageDown: '⇟' };
+  const k = key.startsWith('Char:') ? key.slice(5).toUpperCase() : named[key] || (/^F\d+$/.test(key) ? key : codeLabel(key));
+  return parts.map(x => m[x] || x).join('') + k;
+}
+// À qui appartient déjà ce raccourci ? (action de l'appli ou cartouche du set affiché)
+function shortcutOwner(combo, exceptAction) {
+  for (const act of ACTIONS) if (act.id !== exceptAction && bindingsOf(act.id).includes(combo)) return { action: act };
+  for (const set of state.sets) {
+    const t = set.tiles.find((x, i) => x && x.key === combo && i < cellCount(set));
+    if (t) return { tile: t, set };
+  }
+  return null;
+}
+function setBindings(id, list) {
+  state.shortcuts = Object.assign({}, state.shortcuts);
+  const def = ACTION_BY_ID[id].def;
+  if (list.length === def.length && list.every((x, i) => x === def[i])) delete state.shortcuts[id];
+  else state.shortcuts[id] = list.slice();
+  save(); applyShortcutLabels();
+}
+// Les infobulles des boutons indiquent les raccourcis actuels
+function applyShortcutLabels() {
+  const k = id => bindingsOf(id).map(comboLabel).join(' ou ');
+  const tip = (sel, base, id) => { const el = $(sel); if (el) el.title = base + (k(id) ? ` (${k(id)})` : ''); };
+  tip('#fadeAllBtn', 'Fondu de sortie de tous les sons — durée réglable dans Réglages › Lecture', 'fadeAll');
+  tip('#stopAllBtn', 'Arrêt immédiat de tous les sons, sans fondu', 'stopAll');
+  tip('#editBtn', 'Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer', 'editMode');
+  tip('#menuBtn', 'Réglages : apparence, lecture, sorties audio, raccourcis, sauvegarde', 'settings');
+  tip('#leftToggle', 'Afficher / masquer la liste des sets (panneau de gauche)', 'leftPanel');
+  tip('#rightToggle', 'Afficher / masquer les réglages du son (panneau de droite)', 'rightPanel');
+  const nav = [k('prevSet'), k('nextSet')].filter(Boolean).join(' / ');
+  const st = $('#setTitle');
+  if (st) st.title = 'Set affiché — cliquer pour afficher / masquer la liste des sets' + (nav ? ` (${nav} : set précédent / suivant)` : '');
+  const fl = document.querySelector('label.row #fadeAll');
+  if (fl && fl.previousSibling) fl.previousSibling.textContent = `Fondu général (${k('fadeAll') ? k('fadeAll') + ' et ' : ''}bouton fondu) `;
+}
+const undoHint = () => { const b = bindingsOf('undo'); return b.length ? ` · ${comboLabel(b[0])} pour annuler` : ''; };
+function toggleEditing(on) {
+  editing = on === undefined ? !editing : !!on;
+  document.body.classList.toggle('editing', editing);
+  $('#editBtn').classList.toggle('on', editing);
+  layoutGrid();                             // la grille s'ouvre / se referme en douceur
+}
 function isTyping(el) {
   if (!el) return false;
   if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
@@ -2901,12 +3038,7 @@ function bindUI() {
   document.querySelectorAll('.side-close').forEach(b => b.addEventListener('click', () => togglePanel(b.dataset.close, false)));
   $('#fadeAllBtn').addEventListener('click', () => { wake(); stopAll(state.fadeAll); });
   $('#stopAllBtn').addEventListener('click', () => { wake(); stopAll(0); });
-  $('#editBtn').addEventListener('click', () => {
-    editing = !editing;
-    document.body.classList.toggle('editing', editing);
-    $('#editBtn').classList.toggle('on', editing);
-    layoutGrid();                             // la grille s'ouvre / se referme en douceur
-  });
+  $('#editBtn').addEventListener('click', () => toggleEditing());
   const mv = $('#masterVol');
   mv.addEventListener('input', () => {
     state.masterDb = +mv.value;
@@ -2924,39 +3056,29 @@ function bindUI() {
 
   // Clavier
   window.addEventListener('keydown', e => {
-    if (menuDlg.open) return;
+    if (e.isComposing || scCapture) return;
     const tg = e.target;
+    // Réglages ouverts : Échap ferme la fenêtre ; les cartouches et les commandes d'antenne restent actives
+    // (sauf dans un champ, une liste ou un curseur), pas les commandes d'édition (supprimer, annuler…)
+    const inDlg = menuDlg.open;
+    if (inDlg && (e.code === 'Escape' || (tg && tg.closest && tg.closest('select, input, textarea, [contenteditable]')))) return;
     if (isTyping(tg)) { if (e.key === 'Escape') tg.blur(); return; }
     if (press && press.drag && e.key === 'Escape') { e.preventDefault(); endDrag(); return; }
-    if ((e.metaKey || e.ctrlKey) && (e.key === 'a' || e.key === 'A')) {
+    if (!e.code || MOD_KEYS.test(e.code)) return;
+    // les flèches restent aux curseurs (volume, réglages) quand l'un d'eux a le focus
+    if (tg && tg.type === 'range' && /^Arrow|^Page|^Home|^End/.test(e.code)) return;
+    const act = actionForEvent(e);
+    if (act && ((inDlg && !act.live) || (press && press.drag && !act.live))) { e.preventDefault(); return; }   // pas pendant un glisser ni dans les Réglages
+    if (act) {
       e.preventDefault();
-      setPicked(curSet().tiles.slice(0, cellCount(curSet())).filter(Boolean).map(t => t.id));
+      if (e.repeat && !act.repeat) return;
+      if (act.live) wake();
+      try { act.run(); } catch (err) { console.error(err); toast('Action impossible : ' + (err.message || err)); }
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {   // ⌘Z (Ctrl+Z, lettre Z quelle que soit la disposition) : annuler une suppression
-      e.preventDefault();
-      if (!e.repeat) undoDelete();
-      return;
-    }
-    // ⌫ (delete du Mac), ⌦ (fn + delete / Suppr) ou ⌘⌫ : supprimer la sélection
-    if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey && !e.shiftKey) {
-      if (e.key === 'Delete' && !(e.metaKey || e.ctrlKey) && !deleteTargets().length && curSet().tiles.some(t => t && t.key === 'Delete')) { /* touche affectée à une cartouche */ }
-      else {
-        e.preventDefault();
-        if (!e.repeat) deleteSelected();
-        return;
-      }
-    }
-    if (e.metaKey || e.ctrlKey) return;
+    if (e.metaKey || e.ctrlKey) return;      // les autres raccourcis ⌘ restent au navigateur
+    if (/^(Tab|Enter|NumpadEnter)$/.test(e.code)) return;
     wake();
-    if (e.key === 'Escape') { e.preventDefault(); stopAll(e.shiftKey ? 0 : state.fadeAll); return; }
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      if (tg && tg.type === 'range') return;
-      e.preventDefault();
-      goSet(state.current + (e.key === 'ArrowLeft' ? -1 : 1));
-      return;
-    }
-    if (!e.code || /^(Shift|Alt|Meta|Control|CapsLock|Tab|Enter|Backspace|Arrow|F\d)/.test(e.code)) return;
     const k = eventKey(e);
     const s = curSet();
     const n = cellCount(s);
@@ -2981,13 +3103,15 @@ function bindUI() {
     heldKeys.clear();
     if (press && press.drag) endDrag();      // fenêtre quittée en plein glisser : on annule proprement
   });
+  window.addEventListener('pagehide', flushSave);
   window.addEventListener('beforeunload', e => {
+    flushSave();
     if (voices.size || (bk.handle && bk.dirty && bk.perm === 'granted')) {
       if (bk.dirty) writeBackup();
       e.preventDefault(); e.returnValue = '';
     }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && bk.dirty) writeBackup(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { flushSave(); if (bk.dirty) writeBackup(); } });
   try { new ResizeObserver(() => scheduleLayout()).observe(grid); }
   catch (e) { window.addEventListener('resize', scheduleLayout); }
   // Les enchaînements continuent même si l'onglet n'est pas au premier plan
@@ -3052,16 +3176,24 @@ async function writeBackup() {
   try { bk.perm = await bk.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { bk.perm = 'prompt'; }
   if (bk.perm !== 'granted') { bkUI(); return; }
   bk.writing = true; bk.dirty = false; bkUI();
+  let w = null;
   try {
     const blob = await buildBackupBlob();
-    const w = await bk.handle.createWritable();
+    w = await bk.handle.createWritable();
     await w.write(blob);
     await w.close();
-    bk.last = Date.now(); bk.error = '';
+    w = null;
+    bk.last = Date.now(); bk.error = ''; bk.retries = 0;
   } catch (e) {
     console.warn(e);
-    bk.error = e.message || 'erreur';
+    if (w) { try { await w.abort(); } catch (err) { /* rien */ } }   // ne laisse pas de fichier partiel
+    bk.error = (e && (e.message || e.name)) || 'erreur';
     bk.dirty = true;
+    // nouvel essai automatique : 5 s, 15 s, 30 s puis toutes les minutes
+    bk.retries = (bk.retries || 0) + 1;
+    const delay = [5, 15, 30][bk.retries - 1] || 60;
+    clearTimeout(bk.timer);
+    bk.timer = setTimeout(writeBackup, delay * 1000);
   }
   bk.writing = false;
   bkUI();
@@ -3125,7 +3257,7 @@ function bkUI() {
   if (has) {
     if (bk.perm !== 'granted') { txt = `Sauvegarde « ${name} » en pause : cliquer pour autoriser`; cls = 'warn'; }
     else if (bk.writing) txt = 'Sauvegarde…';
-    else if (bk.error) { txt = `Échec de la sauvegarde : cliquer pour réessayer`; cls = 'warn'; }
+    else if (bk.error) { txt = `Échec de la sauvegarde dans « ${name} » (nouvel essai automatique) : cliquer pour réessayer maintenant`; cls = 'warn'; }
     else if (bk.dirty) txt = 'Modifications en attente de sauvegarde…';
     else if (bk.last) txt = `Sauvegardé dans « ${name} » à ${hhmm(bk.last)}`;
     else txt = `Sauvegarde : « ${name} »`;
@@ -3134,7 +3266,7 @@ function bkUI() {
   st.textContent = txt;
   st.className = 'bk-stat ' + cls;
   updateStatus();
-  // préférences
+  // Réglages
   if (!$('#bkFile')) return;
   $('#bkFile').textContent = has ? name : 'aucun';
   $('#bkAuth').hidden = !has || bk.perm === 'granted';
@@ -3147,6 +3279,7 @@ function bkUI() {
     ? 'La sauvegarde permanente dans un fichier n’est possible que dans Chrome ou Edge. Ici, utilisez « Exporter tout » régulièrement.'
     : !has ? 'Choisissez où enregistrer le fichier (par exemple un dossier iCloud ou une clé USB). Ensuite, chaque modification y est sauvegardée automatiquement.'
       : bk.perm !== 'granted' ? 'Le navigateur demande de réautoriser l’accès à ce fichier à chaque ouverture. Choisissez « Autoriser à chaque visite » pour ne plus avoir à le faire.'
+        : bk.error ? `Dernière tentative en échec : ${bk.error}. Le Cartouchier réessaie automatiquement ; le contenu reste enregistré dans le navigateur. Si l’échec persiste, vérifiez que le fichier n’a pas été déplacé ou renommé (sinon choisissez à nouveau l’emplacement).`
         : `Sauvegarde automatique activée${bk.last ? ' · dernière : ' + hhmm(bk.last) : ''}. « Utiliser un fichier existant » charge son contenu à la place du contenu actuel.`;
 }
 function bindBackup() {
@@ -3164,6 +3297,181 @@ function bindBackup() {
   bkInit();
 }
 
+// ---------- Fenêtre Réglages : onglets, confirmation d'enregistrement, raccourcis ----------
+function setSettingsTab(tab) {
+  if (!document.querySelector(`[data-pane-st="${tab}"]`)) tab = 'look';
+  state.ui.stTab = tab;
+  document.querySelectorAll('.st-tabs [data-st]').forEach(b => {
+    const on = b.dataset.st === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-pane-st]').forEach(p => { p.hidden = p.dataset.paneSt !== tab; });
+}
+// Confirmation visuelle : chaque modification faite dans les Réglages est signalée
+// une fois réellement enregistrée (ou en échec), à côté du titre et sur le réglage lui-même.
+let stPending = null;
+function markSettingChanged(el) {
+  if (!menuDlg.open || !el) return;
+  stPending = el.closest('label, .row, .tg, .sc-row, .theme-row, .save-theme, .outs > div, .bk-box') || el;
+  const tick = $('#saveTick');
+  tick.textContent = 'Enregistrement…'; tick.className = 'save-tick busy';
+}
+function settingsSaved(ok, stored) {
+  if (!stPending || !menuDlg.open) { stPending = null; return; }
+  const el = stPending; stPending = null;
+  const tick = $('#saveTick');
+  const cls = !ok ? 'bad' : stored ? 'ok' : 'warn';
+  tick.textContent = !ok ? '⚠ Échec de l’enregistrement — nouvel essai…'
+    : stored ? `✓ Modification enregistrée · ${hhmm(Date.now())}`
+      : '✓ Appliqué (non conservé : stockage du navigateur indisponible)';
+  tick.className = 'save-tick ' + cls;
+  el.classList.remove('st-ok', 'st-bad');
+  void el.offsetWidth;                       // relance l'animation
+  el.classList.add(ok ? 'st-ok' : 'st-bad');
+  clearTimeout(el._stT);
+  el._stT = setTimeout(() => el.classList.remove('st-ok', 'st-bad'), 1400);
+}
+function bindSettingsShell() {
+  document.querySelectorAll('.st-tabs [data-st]').forEach(b => b.addEventListener('click', () => { setSettingsTab(b.dataset.st); save(); }));
+  // toute saisie dans les Réglages attend sa confirmation d'enregistrement
+  const pend = e => { if (e.target.closest('.st-pane')) markSettingChanged(e.target); };
+  menuDlg.addEventListener('input', pend);
+  menuDlg.addEventListener('change', pend);
+  saveListeners.add(settingsSaved);
+  menuDlg.addEventListener('cancel', e => { if (scCapture) e.preventDefault(); });
+  menuDlg.addEventListener('close', () => { if (scCapture) endCapture(); });
+  $('#scList').addEventListener('click', e => {
+    const row = e.target.closest('.sc-row');
+    if (!row) return;
+    const id = row.dataset.id;
+    const rm = e.target.closest('[data-rm]');
+    if (rm) {
+      markSettingChanged(row);
+      setBindings(id, bindingsOf(id).filter(c => c !== rm.dataset.rm));
+      fillShortcuts();
+      return;
+    }
+    if (e.target.closest('.sc-add')) { startCapture(id); return; }
+    if (e.target.closest('.sc-def')) {
+      // rétablir le défaut seulement si ses touches sont libres
+      const busy = ACTION_BY_ID[id].def.map(c => [c, shortcutOwner(c, id)]).filter(([, o]) => o);
+      if (busy.length) { scMsg(id, `${comboLabel(busy[0][0])} est déjà pris par ${ownerName(busy[0][1])}`); return; }
+      markSettingChanged(row);
+      setBindings(id, ACTION_BY_ID[id].def);
+      fillShortcuts();
+    }
+  });
+  armed($('#scReset'), 'Confirmer', () => {
+    const clash = ACTIONS.flatMap(a => a.def).map(c => [c, shortcutOwner(c)]).find(([, o]) => o && o.tile);
+    if (clash) { toast(`Impossible : ${comboLabel(clash[0])} est utilisé par la cartouche « ${tileName(clash[1].tile)} »`); return; }
+    markSettingChanged($('#scList'));
+    state.shortcuts = {};
+    save(); applyShortcutLabels(); fillShortcuts();
+  });
+}
+const ownerName = o => (o.action ? `« ${o.action.label} »` : `la cartouche « ${tileName(o.tile)} »${o.set !== curSet() ? ` (set « ${o.set.name} »)` : ''}`);
+function fillShortcuts() {
+  $('#scList').innerHTML = ACTIONS.map(a => {
+    const bs = bindingsOf(a.id);
+    const isDef = bs.length === a.def.length && bs.every((x, i) => x === a.def[i]);
+    return `<div class="sc-row" data-id="${a.id}"><span class="sc-label">${esc(a.label)}</span>` +
+      `<span class="sc-keys">${bs.map(c => `<span class="sc-chip"><kbd>${esc(comboLabel(c))}</kbd><button type="button" data-rm="${esc(c)}" title="Retirer ce raccourci" aria-label="Retirer ${esc(comboLabel(c))}">✕</button></span>`).join('') || '<span class="sc-none">aucun</span>'}` +
+      `<button type="button" class="sc-add btn small" title="Ajouter un raccourci">＋</button>` +
+      (isDef ? '' : `<button type="button" class="sc-def btn small" title="Rétablir le raccourci par défaut${a.def.length ? ' (' + esc(a.def.map(comboLabel).join(', ')) + ')' : ''}">↺</button>`) +
+      `</span><span class="sc-msg hint" aria-live="polite"></span></div>`;
+  }).join('');
+}
+function scMsg(id, txt) {
+  const m = document.querySelector(`.sc-row[data-id="${id}"] .sc-msg`);
+  if (m) { m.textContent = txt; m.classList.add('bad'); }
+}
+// Capture d'un nouveau raccourci
+let scCapture = null;
+const RESERVED = ['Mod+Char:q', 'Mod+Char:w', 'Mod+Char:t', 'Mod+Char:n', 'Mod+Char:r', 'Mod+Char:l', 'Mod+Shift+Char:t', 'Mod+Tab', 'Mod+Char:h', 'Mod+Char:m'];
+function startCapture(id) {
+  endCapture();
+  const row = document.querySelector(`.sc-row[data-id="${id}"]`);
+  if (!row) return;
+  const btn = row.querySelector('.sc-add');
+  btn.textContent = 'Appuyez sur une touche… (Échap : annuler)';
+  btn.classList.add('capturing');
+  row.querySelector('.sc-msg').textContent = '';
+  scCapture = { id, row, handler: e => onCaptureKey(e) };
+  window.addEventListener('keydown', scCapture.handler, true);
+}
+function endCapture() {
+  if (!scCapture) return;
+  window.removeEventListener('keydown', scCapture.handler, true);
+  const btn = scCapture.row.querySelector('.sc-add');
+  if (btn) { btn.textContent = '＋'; btn.classList.remove('capturing'); }
+  scCapture = null;
+}
+function onCaptureKey(e) {
+  e.preventDefault(); e.stopPropagation();
+  if (!scCapture || e.repeat || !e.code || MOD_KEYS.test(e.code)) return;
+  const { id, row } = scCapture;
+  if (e.code === 'Escape' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) { endCapture(); return; }
+  // lettre avec ⌘ : on retient la lettre (indépendant de la disposition) ; sinon la touche physique
+  const combo = (e.metaKey || e.ctrlKey) && (e.key || '').length === 1 && e.key !== ' ' ? comboOf(e, true) : comboOf(e, false);
+  endCapture();
+  if (!combo) return;
+  if (RESERVED.includes(combo)) { scMsg(id, `${comboLabel(combo)} est réservé au navigateur et ne peut pas être utilisé.`); return; }
+  if (bindingsOf(id).includes(combo)) { scMsg(id, `${comboLabel(combo)} est déjà associé à cette action.`); return; }
+  const own = shortcutOwner(combo, id);
+  if (own) { scMsg(id, `${comboLabel(combo)} est déjà utilisé par ${ownerName(own)} : retirez-le d’abord.`); return; }
+  markSettingChanged(row);
+  setBindings(id, bindingsOf(id).concat(combo));
+  fillShortcuts();
+}
+function normalizeShortcuts(sc) {
+  const out = {};
+  if (!sc || typeof sc !== 'object') return out;
+  for (const a of ACTIONS) {
+    const v = sc[a.id];
+    if (Array.isArray(v)) out[a.id] = [...new Set(v.filter(x => typeof x === 'string' && x && x.length < 40))];
+  }
+  return out;
+}
+
+// ---------- Poignées des panneaux latéraux (largeur réglable, double-clic : largeur par défaut) ----------
+const SIDE_DEF = { left: 230, right: 380 }, SIDE_MIN = { left: 170, right: 300 }, SIDE_MAX = { left: 420, right: 640 };
+function applySideWidths() {
+  for (const side of ['left', 'right']) {
+    const w = clamp(+(state.ui[side + 'W']) || SIDE_DEF[side], SIDE_MIN[side], SIDE_MAX[side]);
+    document.documentElement.style.setProperty(`--${side}-w`, w + 'px');
+  }
+}
+function bindSideGrips() {
+  document.querySelectorAll('.side-grip').forEach(grip => {
+    const side = grip.dataset.side;
+    let drag = null;
+    grip.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { grip.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
+      drag = { x: e.clientX, w: $('#' + side).getBoundingClientRect().width, id: e.pointerId };
+      document.body.classList.add('resizing-x');
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      state.ui[side + 'W'] = Math.round(clamp(drag.w + (side === 'left' ? dx : -dx), SIDE_MIN[side], SIDE_MAX[side]));
+      applySideWidths();
+    });
+    const up = e => {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      drag = null;
+      document.body.classList.remove('resizing-x');
+      save(); redrawTileWaves(); if (edTile()) { drawWave(); drawLsWave(); }
+    };
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+    grip.addEventListener('lostpointercapture', up);
+    grip.addEventListener('dblclick', () => { delete state.ui[side + 'W']; applySideWidths(); save(); redrawTileWaves(); });
+  });
+}
+
 // ---------- Thèmes ----------
 // Réglages des thèmes, classés par zone de l'écran
 const THEME_GROUPS = [
@@ -3176,14 +3484,14 @@ const THEME_GROUPS = [
     ['well', 'Fond de la zone En cours et des ondes'], ['pill-base', 'Fond des pastilles de lecture'],
     ['green', 'Décompte pendant la lecture'], ['red', 'Décompte près de la fin'], ['amber', 'Son en fondu de sortie'] ] },
   { title: 'Cartouches', items: [
-    ['tile-base', 'Fond des cartouches'], ['mix', 'Intensité de la couleur des cartouches', 'range'] ] },
+    ['tile-base', 'Fond des cartouches'], ['tile-ink', 'Texte des cartouches (titre, temps)'], ['mix', 'Intensité de la couleur des cartouches', 'range'] ] },
   { title: 'Raccourcis sur les cartouches', items: [
     ['keyStyle', 'Style', 'select', [['frame', 'Encadré'], ['solid', 'Pastille pleine'], ['text', 'Texte seul'], ['none', 'Masqué']]],
     ['keySize', 'Taille', 'select', [['s', 'Petite'], ['m', 'Moyenne'], ['l', 'Grande']]],
     ['key-ink', 'Couleur du raccourci'], ['key-bg', 'Fond du raccourci'] ] },
 ];
 const THEME_KEYS = THEME_GROUPS.flatMap(g => g.items).filter(x => !x[2]).map(x => [x[0], x[1]]);
-const THEME_DEFAULTS = { 'key-ink': '#ffffff', 'key-bg': '#000000', keyStyle: 'frame', keySize: 'm' };
+const THEME_DEFAULTS = { 'key-ink': '#ffffff', 'key-bg': '#000000', 'tile-ink': '#ffffff', keyStyle: 'frame', keySize: 'm' };
 const THEMES = {
   studio:    { name: 'Studio (par défaut)', scheme: 'dark', mix: 30, v: { bg: '#121316', panel: '#1b1d22', panel2: '#24272e', line: '#2f333b', ink: '#eceef2', mute: '#9aa0ab', field: '#0f1013', well: '#0b0c0e', 'tile-base': '#17181c', 'pill-base': '#101114', accent: '#3e8bff', green: '#46d17a', red: '#e5484d', amber: '#f5a524' } },
   nuit:      { name: 'Nuit noire', scheme: 'dark', mix: 28, v: { bg: '#000000', panel: '#0b0b0d', panel2: '#17171a', line: '#26262b', ink: '#f5f5f7', mute: '#8d8d96', field: '#0b0b0d', well: '#000000', 'tile-base': '#0a0a0b', 'pill-base': '#050506', accent: '#5b8cff', green: '#3ee07a', red: '#ff4d4f', amber: '#ffb020' } },
@@ -3210,10 +3518,18 @@ function applyTheme() {
   document.documentElement.dataset.keystyle = v.keyStyle || THEME_DEFAULTS.keyStyle;
   document.documentElement.dataset.keysize = v.keySize || THEME_DEFAULTS.keySize;
   root.setProperty('--tile-mix', (v.mix || 30) + '%');
+  // ombre du texte des cartouches : sombre sous un texte clair, claire sous un texte foncé
+  root.setProperty('--tile-shadow', luminance(v['tile-ink'] || THEME_DEFAULTS['tile-ink']) > 0.45 ? '0 1px 2px rgba(0,0,0,.5)' : '0 1px 1px rgba(255,255,255,.35)');
   root.setProperty('--scheme', v.scheme || 'dark');
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.content = v.panel || '#121316';
   try { redrawTileWaves(); } catch (e) { /* pas encore prêt */ }
+}
+function luminance(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return 1;
+  const n = parseInt(m[1], 16), ch = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+  return 0.2126 * ch(n >> 16 & 255) + 0.7152 * ch(n >> 8 & 255) + 0.0722 * ch(n & 255);
 }
 const themePreview = v => ['bg', 'panel', 'accent', 'green', 'red'].map(k => `<i style="background:${esc(v[k] || '#000')}"></i>`).join('');
 function fillThemeUI() {
@@ -3273,6 +3589,7 @@ function bindTheme() {
     if (th) th.vars = vars;
     else { th = { id: 'u-' + uid(), name, vars }; state.themes.push(th); }
     state.theme = { base: th.id, vars: null };
+    markSettingChanged($('#themeSave'));
     save(); fillThemeUI();
     toast(`Thème « ${name} » enregistré`);
   });
@@ -3281,6 +3598,7 @@ function bindTheme() {
     state.themes = (state.themes || []).filter(x => x.id !== id);
     state.theme = { base: 'studio', vars: null };
     $('#themeName').value = '';
+    markSettingChanged($('#themeSel'));
     applyTheme(); fillThemeUI(); save();
   });
   $('#endWarn').addEventListener('input', e => { state.endWarn = clamp(+e.target.value || 0, 0, 120); save(); });
@@ -3333,7 +3651,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '28';
+const APP_VERSION = '29';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -3346,7 +3664,18 @@ function bootError(msg) {
   b.innerHTML = '<b>Le Cartouchier n’a pas pu démarrer complètement.</b> ' + esc(msg) +
     '<br>Essayez de recharger avec ⌘ + Maj + R. Si le problème reste, redéposez tous les fichiers du zip complet sur GitHub.';
 }
-window.addEventListener('error', e => bootError(`Erreur : ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+// Avant la fin du démarrage : bandeau d'erreur. Ensuite : l'erreur est signalée discrètement
+// (le direct continue), au plus une fois toutes les 10 s.
+let booted = false, lastErrToast = 0;
+function runtimeError(msg) {
+  console.error(msg);
+  if (!booted) { bootError(msg); return; }
+  if (performance.now() - lastErrToast < 10000) return;
+  lastErrToast = performance.now();
+  try { toast('Incident sans gravité : ' + msg + ' — l’appli continue. Si cela se répète, rechargez quand rien n’est à l’antenne.'); } catch (e) { /* rien */ }
+}
+window.addEventListener('error', e => runtimeError(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+window.addEventListener('unhandledrejection', e => { const r = e.reason; if (r && r.name === 'AbortError') return; console.warn(r); });
 async function init() {
   const htmlV = (document.querySelector('meta[name=app-version]') || {}).content;
   if (htmlV !== APP_VERSION) {
@@ -3363,11 +3692,12 @@ async function init() {
       navigator.keyboard.getLayoutMap().then(m => { layoutMap = m; renderGrid(); fillEditor(); }).catch(() => {});
     }
   } catch (e) { /* rien */ }
-  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindGrip, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
+  const steps = [applyTheme, initAudio, bindUI, bindEditor, bindSetPanel, bindMenu, bindMenuControls, bindGrip, bindSideGrips, applySideWidths, applyShortcutLabels, bindTips, bindTheme, bindBackup, bindColorPicker, syncMaster,
     applyPanels, applyOnairH, render, fillEditor, renderPills, updateStatus];
   for (const f of steps) {
     try { f(); } catch (e) { bootError(`Étape « ${f.name} » : ${e.message}`); }
   }
+  booted = true;
   requestAnimationFrame(frame);
   preload();
   if (!window.__INLINE__ && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {

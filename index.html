@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="28">
-<link rel="stylesheet" href="app/style.css?v=28">
+<meta name="app-version" content="29">
+<link rel="stylesheet" href="app/style.css?v=29">
 </head>
 <body>
 <header class="top">
@@ -35,7 +35,7 @@
       <input type="range" id="masterVol" min="-40" max="6" step="0.5" value="0" aria-label="Volume général">
       <output id="masterOut">0 dB</output>
     </label>
-    <button id="fadeAllBtn" class="ibtn warn" title="Fondu de sortie de tous les sons (Échap) — durée réglable dans les préférences" aria-label="Fondu de tous les sons">
+    <button id="fadeAllBtn" class="ibtn warn" title="Fondu de sortie de tous les sons (Échap) — durée réglable dans Réglages › Lecture" aria-label="Fondu de tous les sons">
       <svg viewBox="0 0 24 24"><path class="fill" d="M3 5 21 18v1H3z"/></svg>
     </button>
     <button id="stopAllBtn" class="ibtn danger" title="Arrêt immédiat de tous les sons, sans fondu (Maj + Échap)" aria-label="Arrêt immédiat">
@@ -45,7 +45,7 @@
     <button id="editBtn" class="ibtn" title="Mode édition : un clic sur une cartouche ouvre ses réglages au lieu de la lancer" aria-label="Mode édition">
       <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
     </button>
-    <button id="menuBtn" class="ibtn" title="Préférences : sorties audio, fondus, sauvegarde, raccourcis" aria-label="Préférences">
+    <button id="menuBtn" class="ibtn" title="Réglages" aria-label="Réglages">
       <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
     <button id="rightToggle" class="ibtn" title="Afficher / masquer les réglages du son (panneau de droite)" aria-label="Réglages du son">
@@ -82,7 +82,9 @@
     </section>
   </aside>
 
+  <div class="side-grip" data-side="left" title="Glisser pour élargir le panneau (double-clic : largeur par défaut)" aria-hidden="true"></div>
   <main id="grid" class="grid"></main>
+  <div class="side-grip" data-side="right" title="Glisser pour élargir le panneau (double-clic : largeur par défaut)" aria-hidden="true"></div>
 
   <!-- Panneau droit : réglages du son -->
   <aside id="right" class="side right" aria-label="Réglages du son">
@@ -285,16 +287,18 @@
   <div class="cp-foot"><button type="button" id="cpCancel" class="btn small">Annuler</button><button type="button" id="cpOk" class="btn small primary">OK</button></div>
 </div>
 
-<!-- Préférences -->
-<dialog id="menuDlg" class="dlg">
+<!-- Réglages -->
+<dialog id="menuDlg" class="dlg settings">
   <form method="dialog" class="dlg-body">
-    <header><h2>Préférences</h2><button value="close" class="x" title="Fermer">✕</button></header>
-    <h3>Fondus</h3>
-    <label class="row">Fondu général (Échap et bouton fondu) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
-    <label class="row">Fondu enchaîné de la file d'attente <input id="xfade" type="number" min="0" max="20" step="0.1"> s</label>
-    <p class="hint">0 s : les sons de la file s'enchaînent sans blanc et sans chevauchement. Au-delà, ils se croisent en fondu (⤫ dans la zone En cours).</p>
-    <label class="row">Décompte en rouge sous <input id="endWarn" type="number" min="0" max="120" step="1"> s de la fin</label>
-    <h3>Apparence</h3>
+    <header><h2>Réglages</h2><span id="saveTick" class="save-tick" role="status" aria-live="polite"></span><button value="close" class="x" title="Fermer">✕</button></header>
+    <nav class="st-tabs" role="tablist">
+      <button type="button" role="tab" data-st="look">Apparence</button>
+      <button type="button" role="tab" data-st="play">Lecture</button>
+      <button type="button" role="tab" data-st="audio">Sorties audio</button>
+      <button type="button" role="tab" data-st="keys">Raccourcis</button>
+      <button type="button" role="tab" data-st="backup">Sauvegarde</button>
+    </nav>
+    <section class="st-pane" data-pane-st="look">
     <div class="theme-row">
       <select id="themeSel" aria-label="Thème"></select>
       <span class="theme-prev" id="themePrev"></span>
@@ -306,7 +310,14 @@
       <button type="button" id="themeDel" class="btn small danger">Supprimer</button>
     </div>
     <p class="hint" id="themeHint"></p>
-    <h3>Sorties audio</h3>
+    </section>
+    <section class="st-pane" data-pane-st="play">
+    <label class="row">Fondu général (Échap et bouton fondu) <input id="fadeAll" type="number" min="0" max="20" step="0.1"> s</label>
+    <label class="row">Fondu enchaîné de la file d'attente <input id="xfade" type="number" min="0" max="20" step="0.1"> s</label>
+    <p class="hint">0 s : les sons de la file s'enchaînent sans blanc et sans chevauchement. Au-delà, ils se croisent en fondu (⤫ dans la zone En cours).</p>
+    <label class="row">Décompte en rouge sous <input id="endWarn" type="number" min="0" max="120" step="1"> s de la fin</label>
+    </section>
+    <section class="st-pane" data-pane-st="audio">
     <div class="outs">
       <label class="o-lbl" for="outSel">Antenne (cartouchier)</label>
       <div class="o-sel"><select id="outSel"></select><button type="button" id="outPick" class="btn small" hidden title="Ouvrir la fenêtre de choix de la sortie du navigateur">Choisir…</button></div>
@@ -317,7 +328,24 @@
     </div>
     <div class="row" id="permRow"><button type="button" id="outPerm" class="btn small">Afficher les noms des cartes son</button></div>
     <p class="hint" id="outHint"></p>
-    <h3>Sauvegarde</h3>
+    </section>
+    <section class="st-pane" data-pane-st="keys">
+      <p class="hint">Cliquez sur « ＋ » puis appuyez sur la touche ou la combinaison voulue. Une touche déjà utilisée (par une autre action ou par une cartouche) est refusée.</p>
+      <div class="sc-list" id="scList"></div>
+      <div class="row"><button type="button" id="scReset" class="btn small">Rétablir tous les raccourcis par défaut</button></div>
+      <h3>Touches des cartouches</h3>
+      <p class="hint">Chaque cartouche a sa touche, modifiable dans ses réglages (panneau de droite, champ « Raccourci »). Par défaut : les 4 premières lignes de la grille utilisent les rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; les lignes 5 à 8, les mêmes touches avec <kbd>⌥</kbd>. « Réattribuer les raccourcis » (panneau des sets) remet ces touches par défaut.</p>
+      <h3>Gestes</h3>
+      <ul class="keys">
+      <li>Les 4 premières lignes de la grille : rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; lignes 5 à 8 : les mêmes touches avec <kbd>⌥</kbd></li>
+      <li>Glisser une cartouche : la déplacer (échange avec une case pleine) · avec <kbd>⌥</kbd> : la copier · sur un set : l'y copier (avec <kbd>⌘</kbd> : l'y déplacer)</li>
+      <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
+      <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
+      <li>Clic droit ou ✎ : régler · mode Édition : un clic ouvre les réglages</li>
+      <li>Sélection : <kbd>⌘</kbd> + clic, <kbd>⇧</kbd> + clic, ou cadre tracé depuis une case vide</li>
+    </ul>
+    </section>
+    <section class="st-pane" data-pane-st="backup">
     <div class="bk-box">
       <div class="row"><span>Fichier de sauvegarde permanente :</span> <b id="bkFile">aucun</b></div>
       <div class="row">
@@ -335,18 +363,8 @@
       <button type="button" id="importBtn" class="btn">Importer…</button>
     </div>
     <p class="hint">Exporter crée une copie ponctuelle (.json) : sets, sons, notes, thèmes. Importer remplace le contenu actuel.</p>
-    <h3>Raccourcis et gestes</h3>
-    <ul class="keys">
-      <li>Les 4 premières lignes de la grille : rangées <kbd>1</kbd>…<kbd>0</kbd>, <kbd>A</kbd>…<kbd>P</kbd>, <kbd>Q</kbd>…<kbd>M</kbd>, <kbd>W</kbd>…<kbd>=</kbd> ; lignes 5 à 8 : les mêmes touches avec <kbd>⌥</kbd></li>
-      <li><kbd>Échap</kbd> fondu de tous les sons · <kbd>⇧</kbd> + <kbd>Échap</kbd> arrêt immédiat</li>
-      <li><kbd>←</kbd> <kbd>→</kbd> set précédent / suivant</li>
-      <li>Glisser une cartouche : la déplacer (échange avec une case pleine) · avec <kbd>⌥</kbd> : la copier · sur un set : l'y copier (avec <kbd>⌘</kbd> : l'y déplacer)</li>
-      <li>Glisser une cartouche sur « En cours » : elle suivra le dernier son lancé · sur une pastille : elle suivra ce son</li>
-      <li>Cliquer une pastille : arrêter ce son (le suivant de sa file démarre) · cliquer un son en file : le retirer</li>
-      <li>Clic droit ou ✎ : régler · mode Édition : un clic ouvre les réglages</li>
-      <li>Sélection : <kbd>⌘</kbd> + clic, <kbd>⇧</kbd> + clic, cadre tracé depuis une case vide, <kbd>⌘</kbd> + <kbd>A</kbd> · <kbd>⌫</kbd>, <kbd>⌦</kbd> ou <kbd>⌘</kbd> + <kbd>⌫</kbd> : supprimer la sélection · <kbd>⌘</kbd> + <kbd>Z</kbd> : annuler la suppression</li>
-    </ul>
     <p class="hint" id="storageHint"></p>
+    </section>
   </form>
 </dialog>
 
@@ -354,6 +372,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=28"></script>
+<script src="app/app.js?v=29"></script>
 </body>
 </html>
