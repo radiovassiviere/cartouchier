@@ -9,7 +9,7 @@
 <title>Cartouchier</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=" type="image/svg+xml">
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=">
-<meta name="app-version" content="30">
+<meta name="app-version" content="31">
 <style>
 /*
 VOICE  : console de studio radio, sobre et lisible à distance, en direct
@@ -991,6 +991,55 @@ body.resizing-x, body.resizing-x * { cursor: ew-resize !important; -webkit-user-
 .settings header { position: static; flex: none; padding: 0 0 10px; }
 .settings .st-tabs { position: static; flex: none; top: auto; }
 .settings .st-pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0 -18px; padding: 14px 18px 18px; }
+
+/* ---- v31 : zone « En cours » ----
+   pastille du son à l'antenne : taille fixe (ne rétrécit plus) ;
+   file d'attente : remplit la place libre ligne par ligne, ascenseur si elle déborde */
+.pills { overflow-x: auto; overflow-y: hidden; align-items: stretch; gap: 10px; padding: 0; }
+.chain { flex: 0 0 auto; display: flex; align-items: stretch; gap: 8px; min-width: 0; height: 100%; }
+.chain:last-child { flex: 1 1 auto; }
+.pill { flex: none; align-self: center; min-width: 0; width: clamp(230px, calc(var(--pill-h) * 2.5), 660px); }
+.pill-head { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.pill-head .pill-name { flex: 1 1 auto; min-width: 0; }
+.pill-flags { flex: none; display: flex; gap: 3px; flex-wrap: nowrap; }
+.pill-flags i { font-size: clamp(9px, 12cqh, 15px); }
+.queue {
+  flex: 1 1 auto; min-width: 150px; max-width: 100%;
+  display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 4px 6px;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 2px 4px 2px 0;
+}
+.chain:not(:last-child) .queue { flex: 0 1 auto; max-width: 340px; }
+.qchip {
+  height: clamp(24px, calc(var(--pill-h) * .3), 38px) !important;
+  font-size: clamp(11px, calc(var(--pill-h) * .14), 14px) !important;
+  max-width: 260px; min-width: 0;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 0 8px 0 6px;
+}
+.qchip .arrow { margin-right: 0; flex: none; }
+.qchip .q-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qchip .q-flags { flex: none; display: inline-flex; gap: 2px; }
+.qchip .q-flags i { font-style: normal; font-weight: 700; font-size: 10px; line-height: 1; padding: 1px 3px; border-radius: 3px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.25); color: #fff; }
+.qchip .q-len { flex: none; font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute); }
+.qchip:hover { text-decoration: none; }
+.qchip:hover .q-name { text-decoration: line-through; }
+/* durée totale restante, en bas à droite à côté du bouton + */
+.status .st-left { flex: 1 1 auto; order: 0; }
+.status #addSounds { order: 2; margin-left: 0; }
+.play-total { order: 1; flex: none; font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+.play-total[hidden] { display: none; }
+
+/* ---- v31 : Réglages déplaçables, sans voile sur l'arrière-plan ---- */
+.dlg.settings { z-index: 900; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.25); }
+.dlg.settings.moved { inset: auto; margin: 0; }
+.settings header { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.settings header h2 { pointer-events: none; }
+.dlg.settings.dragging-dlg header { cursor: grabbing; }
+.dlg.settings.dragging-dlg { opacity: .96; }
+body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+.toast { z-index: 950; }
+.cpop { z-index: 960; }
 </style>
 </head>
 <body>
@@ -1241,6 +1290,7 @@ body.resizing-x, body.resizing-x * { cursor: ew-resize !important; -webkit-user-
     <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
   </button>
   <span class="st-left"><span id="statusLeft"></span><button type="button" id="bkStat" class="bk-stat" hidden></button></span>
+  <span id="playTotal" class="play-total" hidden aria-live="off"></span>
 </footer>
 
 <!-- Sélecteur de couleur personnalisée -->
@@ -2397,8 +2447,23 @@ function updateProgress(i, t) {
 
 // Zone « En cours » : une pastille par son, suivie de sa file d'attente
 let pillEls = new Map();
+// Zone « En cours » : pour chaque son à l'antenne, une pastille de taille fixe,
+// puis sa file d'attente qui remplit la place libre ligne par ligne (ascenseur si elle déborde).
+const flagsHtml = (t, cls) => { const f = tileFlags(t); return f.length ? `<span class="${cls}">${f.map(([x, l]) => `<i title="${esc(l)}">${x}</i>`).join('')}</span>` : ''; };
+function queueChip(qt, title, onRemove) {
+  const c = document.createElement('button');
+  c.type = 'button';
+  c.className = 'qchip';
+  c.style.setProperty('--c', qt.color);
+  c.title = title;
+  c.innerHTML = `<span class="arrow">${+state.xfade > 0 ? '⤫' : '→'}</span><span class="q-name">${esc(tileName(qt))}</span>` +
+    flagsHtml(qt, 'q-flags') + `<span class="q-len">${fmt(tileLen(qt))}</span>`;
+  c.addEventListener('click', e => { e.stopPropagation(); onRemove(); renderPills(); });
+  return c;
+}
 function renderPills() {
   const box = $('#pills');
+  const keepScroll = new Map([...box.querySelectorAll('.queue')].map(q => [q.dataset.k, q.scrollTop]));
   const list = [...voices.values(), ...fading].sort((a, b) => a.startTime - b.startTime);
   box.innerHTML = '';
   pillEls = new Map();
@@ -2415,7 +2480,7 @@ function renderPills() {
     const fd = pillFade(t);
     b.title = isFading ? `${tileName(t)} — en fondu`
       : `${tileName(t)}\nClic : coupure nette · ◢ : fondu de ${fd} s\nGlissez une cartouche ici pour l'enchaîner après ce son.`;
-    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time"></span><span class="pill-flags">${tileFlags(t).map(([f, l]) => `<i title="${esc(l)}">${f}</i>`).join('')}</span></span>` +
+    b.innerHTML = `<span class="pill-text"><span class="pill-head"><span class="pill-name">${esc(tileName(t))}</span>${flagsHtml(t, 'pill-flags')}</span><span class="pill-time"></span></span>` +
       (isFading ? '' : `<button type="button" class="pill-fade" title="Fondu de sortie (${fd} s)" aria-label="Arrêter en fondu"><svg viewBox="0 0 24 24"><path d="M3 5 21 18v1H3z"/></svg></button>`) +
       `<i class="pill-bar"></i>`;
     b._voice = v;
@@ -2425,20 +2490,17 @@ function renderPills() {
       stopVoice(v.tileId, fade ? fd : 0, true);   // ◢ : fondu · ailleurs : coupure nette
     });
     chain.appendChild(b);
-    if (!isFading) {
+    if (!isFading && v.queue.length) {
+      const q = document.createElement('div');
+      q.className = 'queue';
+      q.dataset.k = v.tileId;
+      const xf = +state.xfade > 0;
       v.queue.forEach((qid, qi) => {
         const qt = tileById(qid);
         if (!qt) return;
-        const c = document.createElement('button');
-        c.type = 'button';
-        c.className = 'qchip';
-        c.style.setProperty('--c', qt.color);
-        const xf = +state.xfade > 0;
-        c.title = `En file d’attente${xf ? ` (fondu enchaîné de ${state.xfade} s)` : ' (enchaînement sec)'} : cliquer pour retirer`;
-        c.innerHTML = `<span class="arrow">${xf ? '⤫' : '→'}</span>${esc(tileName(qt))}`;
-        c.addEventListener('click', () => { v.queue.splice(qi, 1); renderPills(); });
-        chain.appendChild(c);
+        q.appendChild(queueChip(qt, `En file d’attente${xf ? ` (fondu enchaîné de ${state.xfade} s)` : ' (enchaînement sec)'} : cliquer pour retirer`, () => v.queue.splice(qi, 1)));
       });
+      chain.appendChild(q);
     }
     box.appendChild(chain);
     pillEls.set(v, { el: b, time: b.querySelector('.pill-time'), bar: b.querySelector('.pill-bar') });
@@ -2453,26 +2515,67 @@ function renderPills() {
     b.className = 'pill standby';
     b.style.setProperty('--c', t.color);
     b.title = `${tileName(t)}\nPrêt : cliquer pour lancer${standby.length > 1 ? ' (les suivants s’enchaîneront)' : ''}.\nGlissez une cartouche ici pour l’ajouter à la suite.`;
-    b.innerHTML = `<span class="pill-text"><span class="pill-name">${esc(tileName(t))}</span><span class="pill-time">▶ ${fmt(tileLen(t))}</span><span class="pill-flags">${tileFlags(t).map(([f, l]) => `<i title="${esc(l)}">${f}</i>`).join('')}</span></span>` +
+    b.innerHTML = `<span class="pill-text"><span class="pill-head"><span class="pill-name">${esc(tileName(t))}</span>${flagsHtml(t, 'pill-flags')}</span><span class="pill-time">▶ ${fmt(tileLen(t))}</span></span>` +
       `<button type="button" class="pill-x" title="Retirer" aria-label="Retirer">✕</button>`;
     b.addEventListener('click', e => {
       if (e.target.closest('.pill-x')) { standby.shift(); renderPills(); return; }
       launchStandby();
     });
     chain.appendChild(b);
-    standby.slice(1).forEach((qid, qi) => {
-      const qt = tileById(qid);
-      const c = document.createElement('button');
-      c.type = 'button';
-      c.className = 'qchip';
-      c.style.setProperty('--c', qt.color);
-      c.title = 'Prêt à la suite : cliquer pour retirer';
-      c.innerHTML = `<span class="arrow">${+state.xfade > 0 ? '⤫' : '→'}</span>${esc(tileName(qt))}`;
-      c.addEventListener('click', () => { standby.splice(qi + 1, 1); renderPills(); });
-      chain.appendChild(c);
-    });
+    if (standby.length > 1) {
+      const q = document.createElement('div');
+      q.className = 'queue';
+      q.dataset.k = 'standby';
+      standby.slice(1).forEach((qid, qi) => {
+        const qt = tileById(qid);
+        if (qt) q.appendChild(queueChip(qt, 'Prêt à la suite : cliquer pour retirer', () => standby.splice(qi + 1, 1)));
+      });
+      chain.appendChild(q);
+    }
     box.appendChild(chain);
   }
+  for (const q of box.querySelectorAll('.queue')) if (keepScroll.has(q.dataset.k)) q.scrollTop = keepScroll.get(q.dataset.k);
+  updateTotal(true);
+}
+// Durée totale restante de la liste de lecture (barre du bas, à côté du bouton +).
+// Plusieurs sons en parallèle : on affiche le temps jusqu'à la fin de la plus longue chaîne.
+let totalTxt = null;
+function chainRemaining(v) {
+  if (v.loop) return Infinity;
+  let rem = Math.max(0, v.end - voicePos(v));
+  const xf = Math.max(0, +state.xfade || 0);
+  let prevLen = rem;
+  for (const qid of v.queue) {
+    const qt = tileById(qid);
+    if (!qt) continue;
+    if (qt.loop) return Infinity;
+    const len = tileLen(qt);
+    // même règle que l'enchaînement réel : le fondu croisé ne dépasse pas la moitié de chaque son
+    const o = xf > 0 ? Math.min(xf, prevLen / 2, Math.max(0.05, len / 2)) : 0;
+    rem += len - o;
+    prevLen = len;
+  }
+  return rem;
+}
+function updateTotal(force) {
+  const el = $('#playTotal');
+  if (!el) return;
+  let total = 0, any = false;
+  for (const v of voices.values()) { any = true; total = Math.max(total, chainRemaining(v)); }
+  let txt = '', title = '';
+  if (any) {
+    txt = total === Infinity ? 'Reste : ∞ (boucle)' : 'Reste ' + fmt(total);
+    title = 'Durée restante de la liste de lecture en cours (son à l’antenne + file d’attente)';
+  } else if (standby.length) {
+    const sum = standby.reduce((a, id) => { const t = tileById(id); return a + (t ? tileLen(t) : 0); }, 0);
+    txt = `Prêts : ${standby.length} · ${fmt(sum)}`;
+    title = 'Durée totale des sons prêts dans la zone En cours';
+  }
+  if (txt === totalTxt && !force) return;
+  totalTxt = txt;
+  el.textContent = txt;
+  el.title = title;
+  el.hidden = !txt;
 }
 // Durée du fondu de la pastille : celle du son, sinon le fondu général
 const pillFade = t => (t && t.fadeOut > 0 && t.stopMode === 'fade' ? t.fadeOut : state.fadeAll || 1.5);
@@ -2485,6 +2588,7 @@ function updatePills() {
     p.el.classList.toggle('ending', !v.loop && rem < (state.endWarn != null ? state.endWarn : 10));
     if (p.el.classList.contains('cued') && v.ctx.currentTime >= v.startTime) p.el.classList.remove('cued');
   }
+  updateTotal();
 }
 function updateStatus() {
   const el = $('#statusLeft');
@@ -4040,11 +4144,11 @@ function syncMaster() {
   $('#masterOut').textContent = (state.masterDb > 0 ? '+' : '') + state.masterDb + ' dB';
 }
 function bindMenu() {
-  $('#menuBtn').addEventListener('click', () => openSettings());
+  $('#menuBtn').addEventListener('click', () => { if (menuDlg.open) menuDlg.close(); else openSettings(); });
   bindSettingsShell();
 }
 function openSettings(tab) {
-  if (menuDlg.open) return;
+  if (menuDlg.open) { if (tab) setSettingsTab(tab); menuDlg.focus(); return; }
   // chaque partie est protégée : la fenêtre s'ouvre même si l'une d'elles échoue
   const steps = [
     () => { $('#fadeAll').value = state.fadeAll; $('#xfade').value = state.xfade || 0; $('#endWarn').value = state.endWarn != null ? state.endWarn : 10; },
@@ -4058,10 +4162,60 @@ function openSettings(tab) {
     () => { $('#saveTick').textContent = ''; $('#saveTick').className = 'save-tick'; stPending = null; },
   ];
   for (const f of steps) { try { f(); } catch (e) { console.error(e); } }
-  menuDlg.showModal();
+  // fenêtre non modale : l'arrière-plan reste visible et utilisable ; elle se déplace par son en-tête
+  menuDlg.show();
+  dlgActive = true;
+  $('#menuBtn').classList.add('on');
+  placeSettings();
+}
+// Position de la fenêtre Réglages (déplaçable, mémorisée, toujours entièrement visible)
+function placeSettings() {
+  const pos = state.ui.stPos;
+  if (!pos) { menuDlg.classList.remove('moved'); menuDlg.style.left = menuDlg.style.top = ''; return; }
+  const r = menuDlg.getBoundingClientRect();
+  const x = clamp(pos.x, 0, Math.max(0, window.innerWidth - r.width));
+  const y = clamp(pos.y, 0, Math.max(0, window.innerHeight - r.height));
+  menuDlg.classList.add('moved');
+  menuDlg.style.left = x + 'px';
+  menuDlg.style.top = y + 'px';
+}
+// La fenêtre est « active » depuis le dernier clic à l'intérieur, jusqu'au prochain clic ailleurs :
+// Échap la ferme alors, et les commandes d'édition (supprimer…) y sont désactivées.
+let dlgActive = false;
+document.addEventListener('pointerdown', e => { dlgActive = menuDlg.open && !!e.target.closest('#menuDlg'); }, true);
+document.addEventListener('focusin', e => { if (menuDlg.open && e.target.closest && e.target.closest('#menuDlg')) dlgActive = true; }, true);
+function bindSettingsDrag() {
+  const head = menuDlg.querySelector('header');
+  let drag = null;
+  head.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button, input, select, a')) return;
+    e.preventDefault();
+    const r = menuDlg.getBoundingClientRect();
+    drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+    try { head.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
+    menuDlg.classList.add('dragging-dlg');
+  });
+  head.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    state.ui.stPos = { x: Math.round(e.clientX - drag.dx), y: Math.round(e.clientY - drag.dy) };
+    placeSettings();
+  });
+  const up = e => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    drag = null;
+    menuDlg.classList.remove('dragging-dlg');
+    const r = menuDlg.getBoundingClientRect();
+    state.ui.stPos = { x: Math.round(r.left), y: Math.round(r.top) };
+    save();
+  };
+  head.addEventListener('pointerup', up);
+  head.addEventListener('pointercancel', up);
+  head.addEventListener('lostpointercapture', up);
+  head.addEventListener('dblclick', e => { if (e.target.closest('button')) return; delete state.ui.stPos; placeSettings(); save(); });
+  window.addEventListener('resize', () => { if (menuDlg.open) placeSettings(); });
 }
 function bindMenuControls() {
-  menuDlg.addEventListener('click', e => { if (e.target === menuDlg) menuDlg.close(); });
+  bindSettingsDrag();
   $('#fadeAll').addEventListener('input', e => { state.fadeAll = clamp(+e.target.value || 0, 0, 20); save(); });
   $('#xfade').addEventListener('input', e => { state.xfade = clamp(+e.target.value || 0, 0, 20); save(); renderPills(); });
   for (const [id, field, pick] of OUT_FIELDS) {
@@ -4416,8 +4570,9 @@ function bindUI() {
     const tg = e.target;
     // Réglages ouverts : Échap ferme la fenêtre ; les cartouches et les commandes d'antenne restent actives
     // (sauf dans un champ, une liste ou un curseur), pas les commandes d'édition (supprimer, annuler…)
-    const inDlg = menuDlg.open;
-    if (inDlg && (e.code === 'Escape' || (tg && tg.closest && tg.closest('select, input, textarea, [contenteditable]')))) return;
+    const inDlg = menuDlg.open && (dlgActive || !!(tg && tg.closest && tg.closest('#menuDlg')));
+    if (inDlg && e.code === 'Escape' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); menuDlg.close(); return; }
+    if (inDlg && tg && tg.closest && tg.closest('select, input, textarea, [contenteditable]')) return;
     if (isTyping(tg)) { if (e.key === 'Escape') tg.blur(); return; }
     if (press && press.drag && e.key === 'Escape') { e.preventDefault(); endDrag(); return; }
     if (!e.code || MOD_KEYS.test(e.code)) return;
@@ -4696,7 +4851,7 @@ function bindSettingsShell() {
   menuDlg.addEventListener('change', pend);
   saveListeners.add(settingsSaved);
   menuDlg.addEventListener('cancel', e => { if (scCapture) e.preventDefault(); });
-  menuDlg.addEventListener('close', () => { if (scCapture) endCapture(); });
+  menuDlg.addEventListener('close', () => { if (scCapture) endCapture(); dlgActive = false; $('#menuBtn').classList.remove('on'); });
   $('#scList').addEventListener('click', e => {
     const row = e.target.closest('.sc-row');
     if (!row) return;
@@ -5007,7 +5162,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '30';
+const APP_VERSION = '31';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

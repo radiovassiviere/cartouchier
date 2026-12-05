@@ -1,5 +1,5 @@
 // Cartouchier — service worker : fonctionne hors ligne (réseau d'abord, cache en secours)
-const CACHE = 'cartouchier-v30';
+const CACHE = 'cartouchier-v31';
 const ASSETS = ['./', './index.html', './app/style.css?v=27', './app/app.js?v=27', './app/icon.svg', './app/icon-192.png', './app/icon-512.png', './app/apple-touch-icon.png', './manifest.webmanifest'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));

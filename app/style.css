@@ -978,3 +978,52 @@ body.resizing-x, body.resizing-x * { cursor: ew-resize !important; -webkit-user-
 .settings header { position: static; flex: none; padding: 0 0 10px; }
 .settings .st-tabs { position: static; flex: none; top: auto; }
 .settings .st-pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0 -18px; padding: 14px 18px 18px; }
+
+/* ---- v31 : zone « En cours » ----
+   pastille du son à l'antenne : taille fixe (ne rétrécit plus) ;
+   file d'attente : remplit la place libre ligne par ligne, ascenseur si elle déborde */
+.pills { overflow-x: auto; overflow-y: hidden; align-items: stretch; gap: 10px; padding: 0; }
+.chain { flex: 0 0 auto; display: flex; align-items: stretch; gap: 8px; min-width: 0; height: 100%; }
+.chain:last-child { flex: 1 1 auto; }
+.pill { flex: none; align-self: center; min-width: 0; width: clamp(230px, calc(var(--pill-h) * 2.5), 660px); }
+.pill-head { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.pill-head .pill-name { flex: 1 1 auto; min-width: 0; }
+.pill-flags { flex: none; display: flex; gap: 3px; flex-wrap: nowrap; }
+.pill-flags i { font-size: clamp(9px, 12cqh, 15px); }
+.queue {
+  flex: 1 1 auto; min-width: 150px; max-width: 100%;
+  display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 4px 6px;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 2px 4px 2px 0;
+}
+.chain:not(:last-child) .queue { flex: 0 1 auto; max-width: 340px; }
+.qchip {
+  height: clamp(24px, calc(var(--pill-h) * .3), 38px) !important;
+  font-size: clamp(11px, calc(var(--pill-h) * .14), 14px) !important;
+  max-width: 260px; min-width: 0;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 0 8px 0 6px;
+}
+.qchip .arrow { margin-right: 0; flex: none; }
+.qchip .q-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qchip .q-flags { flex: none; display: inline-flex; gap: 2px; }
+.qchip .q-flags i { font-style: normal; font-weight: 700; font-size: 10px; line-height: 1; padding: 1px 3px; border-radius: 3px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.25); color: #fff; }
+.qchip .q-len { flex: none; font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute); }
+.qchip:hover { text-decoration: none; }
+.qchip:hover .q-name { text-decoration: line-through; }
+/* durée totale restante, en bas à droite à côté du bouton + */
+.status .st-left { flex: 1 1 auto; order: 0; }
+.status #addSounds { order: 2; margin-left: 0; }
+.play-total { order: 1; flex: none; font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+.play-total[hidden] { display: none; }
+
+/* ---- v31 : Réglages déplaçables, sans voile sur l'arrière-plan ---- */
+.dlg.settings { z-index: 900; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.25); }
+.dlg.settings.moved { inset: auto; margin: 0; }
+.settings header { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.settings header h2 { pointer-events: none; }
+.dlg.settings.dragging-dlg header { cursor: grabbing; }
+.dlg.settings.dragging-dlg { opacity: .96; }
+body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+.toast { z-index: 950; }
+.cpop { z-index: 960; }
