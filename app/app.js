@@ -743,13 +743,13 @@ function drawTileWave(el, t) {
   }
 }
 let wfT;
-function redrawTileWaves() {
+function redrawTileWaves(delay) {
   clearTimeout(wfT);
   wfT = setTimeout(() => {
     const s = curSet();
     tileEls.forEach((el, i) => { const t = s.tiles[i]; if (t && el._wf) drawTileWave(el, t); });
     if (edTile()) { drawWave(); drawLsWave(); }
-  }, 60);
+  }, typeof delay === 'number' ? delay : 60);
 }
 
 // ---------- Rendu ----------
@@ -789,37 +789,102 @@ function renderGrid() {
     const el = document.createElement('div');
     el.className = 'tile';
     el.dataset.i = i;
+    el.style.gridArea = `${Math.floor(i / s.cols) + 1} / ${(i % s.cols) + 1}`;   // place fixe : masquer une case ne décale pas les autres
     grid.appendChild(el);
     tileEls[i] = el;
   }
+  lay.key = '';                                     // grille neuve : pas d'animation
+  clearTimeout(lay.animT); lay.animT = 0; grid.classList.remove('anim');
   layoutBusy = true;
   for (let i = 0; i < tileEls.length; i++) renderTile(i);
   layoutBusy = false;
   layoutGrid();
 }
-// ---------- Grille adaptative ----------
-// Au repos, seules les lignes ET les colonnes qui contiennent au moins un son sont affichées,
-// et la taille des cartouches s'ajuste à la place disponible (proportions bornées).
-// Pendant un glisser-déposer et en mode édition, toute la grille est visible pour pouvoir placer les sons.
+// ---------- Grille adaptative (comportement calqué sur Farrago) ----------
+// • Au repos : la grille affiche le rectangle qui va de la première case jusqu'à la dernière
+//   colonne et la dernière ligne occupées ; les cartouches remplissent toute la place.
+// • Pendant un glisser (cartouches ou fichiers) : la grille garde sa taille et laisse dépasser
+//   une colonne et une ligne vides en bordure ; survoler cette bordure agrandit la grille d'un cran
+//   (en continu si on y reste, au rythme d'un cran toutes les GROW_MS) ; revenir vers l'intérieur
+//   la fait rétrécir après un court délai. Au dépôt, elle revient au rectangle occupé.
+// • Mode édition : toute la grille.
+// Le nombre de pistes CSS est toujours celui du set (colonnes/lignes masquées = largeur 0),
+// ce qui permet au navigateur d'animer en douceur chaque changement de taille.
 let layoutBusy = false, layoutQueued = false;
-const TILE_RATIO_MAX_H = 1.3;   // hauteur max = 1,3 × largeur
-const TILE_RATIO_MAX_W = 1.9;   // largeur max = 1,9 × hauteur
+const GROW_MS = 280, SHRINK_MS = 320, PEEK = 0.4, ANIM_MS = 230;
 const TILE_MIN_W = 44, TILE_MIN_H = 28;
-const showAllCells = () => editing || document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
+const lay = {
+  ext: null,          // { c, r } : dernière colonne / ligne dimensionnées (indices inclus)
+  base: null,         // étendue au début du glisser
+  hover: -1,          // case survolée pendant le glisser
+  lastGrow: 0, shrinkAt: 0, timer: 0,
+  key: '', cell: null, // dernière disposition appliquée
+};
+const isDragging = () => document.body.classList.contains('dragging') || document.body.classList.contains('filedrag');
 function scheduleLayout() {
   if (layoutQueued) return;
   layoutQueued = true;
   requestAnimationFrame(() => { layoutQueued = false; layoutGrid(); });
 }
-function visibleLines(s) {
-  const { cols, rows } = s;
-  const all = k => [...Array(k).keys()];
-  if (showAllCells()) return { r: all(rows), c: all(cols) };
-  const ur = new Array(rows).fill(false), uc = new Array(cols).fill(false);
-  for (let i = 0; i < cols * rows; i++) if (tileAt(i)) { ur[Math.floor(i / cols)] = true; uc[i % cols] = true; }
-  const r = all(rows).filter(k => ur[k]), c = all(cols).filter(k => uc[k]);
-  if (!r.length) return { r: all(rows), c: all(cols) };     // set vide : toute la grille
-  return { r, c };
+function relayoutAt(t) {            // relance la mise en page plus tard (croissance continue, rétrécissement différé)
+  clearTimeout(lay.timer);
+  lay.timer = setTimeout(scheduleLayout, Math.max(16, t - performance.now()));
+}
+// rectangle occupé (depuis la case 0) d'une liste de cartouches ; null si vide
+function occupied(arr, s) {
+  let c = -1, r = -1;
+  const n = cellCount(s);
+  for (let i = 0; i < n; i++) if (arr[i]) { c = Math.max(c, i % s.cols); r = Math.max(r, Math.floor(i / s.cols)); }
+  return c < 0 ? null : { c, r };
+}
+function restExtent(s) {
+  if (editing) return { c: s.cols - 1, r: s.rows - 1 };
+  return occupied(s.tiles, s) || { c: s.cols - 1, r: s.rows - 1 };   // set vide : toute la grille
+}
+// Pendant un glisser : croissance immédiate (limitée en cadence), rétrécissement avec hystérésis
+function dragExtent(s) {
+  const now = performance.now();
+  const cur = lay.ext || lay.base || restExtent(s);
+  const base = lay.base || cur;
+  const arr = dragView ? dragView.arr : s.tiles;
+  const occ = occupied(arr, s) || { c: 0, r: 0 };
+  const h = lay.hover >= 0 && lay.hover < cellCount(s) ? { c: lay.hover % s.cols, r: Math.floor(lay.hover / s.cols) } : null;
+  const out = { c: cur.c, r: cur.r };
+  let pending = 0;
+  for (const ax of ['c', 'r']) {
+    const max = (ax === 'c' ? s.cols : s.rows) - 1;
+    const target = Math.min(max, Math.max(base[ax], occ[ax], h ? h[ax] : 0));
+    if (target > cur[ax]) {
+      lay.shrinkAt = 0;
+      if (now - lay.lastGrow >= GROW_MS) { out[ax] = target; lay.lastGrow = now; }
+      else pending = pending || lay.lastGrow + GROW_MS;
+    } else if (target < cur[ax]) {
+      // on ne rétrécit que si le pointeur est revenu à au moins deux crans du bord, et après un délai
+      const keep = Math.min(max, Math.max(target, h ? h[ax] + 1 : target));
+      if (keep < cur[ax]) {
+        if (!lay.shrinkAt) lay.shrinkAt = now + SHRINK_MS;
+        if (now >= lay.shrinkAt) out[ax] = keep;
+        else pending = pending || lay.shrinkAt;
+      }
+    }
+  }
+  if (out.c !== cur.c || out.r !== cur.r) lay.shrinkAt = 0;
+  if (pending) relayoutAt(pending);
+  return out;
+}
+// appelée quand le pointeur survole une autre case pendant un glisser
+function setDragHover(i) {
+  if (i === lay.hover) return;
+  lay.hover = i;
+  scheduleLayout();
+}
+function beginDragLayout() {
+  lay.base = lay.ext || restExtent(curSet());
+  lay.hover = -1; lay.lastGrow = 0; lay.shrinkAt = 0;
+}
+function endDragLayout() {
+  lay.base = null; lay.hover = -1; lay.shrinkAt = 0;
+  clearTimeout(lay.timer);
 }
 function cssPx(cs, name, fallback) {
   const v = parseFloat(cs.getPropertyValue(name));
@@ -831,34 +896,54 @@ function layoutGrid() {
   // garde-fou : si la grille affichée ne correspond plus aux dimensions du set, on la reconstruit
   if (tileEls.length !== cellCount(s)) { renderGrid(); return; }
   if (!tileEls.length) return;
-  const cols = s.cols;
-  const vis = visibleLines(s);
-  const rs = new Set(vis.r), csSet = new Set(vis.c);
-  tileEls.forEach((el, i) => {
-    const hide = !rs.has(Math.floor(i / cols)) || !csSet.has(i % cols);
-    el.classList.toggle('cell-hidden', hide);
-  });
-  const nr = vis.r.length, nc = vis.c.length, shown = nr * nc;
-  grid.classList.toggle('dense', shown > 36);
-  grid.classList.toggle('xdense', shown > 80);
+  const cols = s.cols, rows = s.rows;
+  const drag = isDragging();
+  const ext = drag ? dragExtent(s) : restExtent(s);
+  ext.c = clamp(ext.c, 0, cols - 1); ext.r = clamp(ext.r, 0, rows - 1);
+  lay.ext = ext;
+  // bordure qui dépasse pendant un glisser
+  const peekC = drag && ext.c < cols - 1, peekR = drag && ext.r < rows - 1;
+  const showC = ext.c + (peekC ? 1 : 0), showR = ext.r + (peekR ? 1 : 0);
+  tileEls.forEach((el, i) => el.classList.toggle('cell-off', i % cols > showC || Math.floor(i / cols) > showR));
+  const nc = ext.c + 1, nr = ext.r + 1;
+  grid.classList.toggle('dense', nc * nr > 36);
+  grid.classList.toggle('xdense', nc * nr > 80);
   const cs = getComputedStyle(grid);
-  const gapX = parseFloat(cs.columnGap) || 0, gapY = parseFloat(cs.rowGap) || 0;
+  const g = cssPx(cs, '--gap', 10);
   const W = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const H = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   if (!(W > 0) || !(H > 0)) return;            // grille pas encore affichée : le ResizeObserver relancera
-  const maxW = cssPx(cs, '--tile-max-w', 360), maxH = cssPx(cs, '--tile-max-h', 280);
   const minW = Math.max(TILE_MIN_W, cssPx(cs, '--col-min', 0));
-  let w = Math.min((W - gapX * (nc - 1)) / nc, maxW);
-  let h = Math.min((H - gapY * (nr - 1)) / nr, maxH);
-  h = Math.min(h, w * TILE_RATIO_MAX_H);         // pas de tuiles trop hautes et étroites…
-  w = Math.min(w, h * TILE_RATIO_MAX_W);         // …ni trop plates et larges
-  w = Math.max(minW, Math.floor(w));
-  h = Math.max(TILE_MIN_H, Math.floor(h));       // si ça ne tient pas, la grille défile
-  const tc = `repeat(${nc}, ${w}px)`, tr = `repeat(${nr}, ${h}px)`;
-  if (grid.style.gridTemplateColumns !== tc) grid.style.gridTemplateColumns = tc;
-  if (grid.style.gridTemplateRows !== tr) grid.style.gridTemplateRows = tr;
-  redrawTileWaves();
+  // une piste = la case + son espacement ; les pistes remplissent toute la place
+  const tw = Math.max(minW + g, Math.floor(W / (nc + (peekC ? PEEK : 0)) * 100) / 100);
+  const th = Math.max(TILE_MIN_H + g, Math.floor(H / (nr + (peekR ? PEEK : 0)) * 100) / 100);
+  const tc = [], tr = [];
+  for (let c = 0; c < cols; c++) tc.push(c <= showC ? tw + 'px' : '0px');
+  for (let r = 0; r < rows; r++) tr.push(r <= showR ? th + 'px' : '0px');
+  // animation seulement quand l'étendue change (pas quand la fenêtre est redimensionnée)
+  const key = [cols, rows, showC, showR, peekC, peekR, editing].join(',');
+  const animate = !!lay.key && key !== lay.key && !reduceMotion();
+  lay.key = key;
+  // la classe d'animation reste posée le temps de l'animation : une mise en page intermédiaire ne doit pas l'interrompre
+  if (animate) {
+    grid.classList.add('anim');
+    clearTimeout(lay.animT);
+    lay.animT = setTimeout(() => { lay.animT = 0; grid.classList.remove('anim'); }, ANIM_MS + 60);
+  } else if (!lay.animT) grid.classList.remove('anim');
+  grid.classList.toggle('drag-layout', drag);
+  const tcs = tc.join(' '), trs = tr.join(' ');
+  if (grid.style.gridTemplateColumns !== tcs) grid.style.gridTemplateColumns = tcs;
+  if (grid.style.gridTemplateRows !== trs) grid.style.gridTemplateRows = trs;
+  lay.cell = { w: tw - g, h: th - g, g, animate };
+  sizeGhost(animate);
+  // la grille a bougé sous un pointeur immobile : on relit la case survolée une fois l'animation finie
+  if (drag && animate && press && press.drag && press.last) {
+    clearTimeout(lay.reT);
+    lay.reT = setTimeout(() => { if (press && press.drag && press.last) moveDrag(press.last); }, ANIM_MS + 20);
+  }
+  redrawTileWaves(animate ? ANIM_MS + 40 : 60);
 }
+const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 function refreshTile(id) { const i = slotOf(id); if (i >= 0) renderTile(i); }
 function tileFlags(t) {
   const f = [];
@@ -1365,30 +1450,54 @@ function startDrag() {
   press.drag = true;
   if (press.holdStarted) releaseHold(press.tile);
   const r = press.el.getBoundingClientRect();
-  press.dx = press.x - r.left; press.dy = press.y - r.top;
+  // position du pointeur dans la cartouche, en proportion (le fantôme suit la taille des cases)
+  press.fx = r.width ? clamp((press.x - r.left) / r.width, 0, 1) : 0.5;
+  press.fy = r.height ? clamp((press.y - r.top) / r.height, 0, 1) : 0.5;
   // glisser une cartouche sélectionnée emporte toute la sélection
   press.group = picked.has(press.tile.id) && picked.size > 1 ? pickedSlots() : null;
   const slots = press.group || [press.slot];
+  const cols = curSet().cols;
   // fantôme : les tuiles déplacées, translucides, qui suivent le curseur en gardant leur disposition
   ghost = document.createElement('div');
   ghost.className = 'drag-ghost';
   for (const i of slots) {
     const el = tileEls[i];
     if (!el) continue;
-    const rr = el.getBoundingClientRect();
     const c = el.cloneNode(true);
-    c.classList.remove('selected', 'over', 'playing', 'fading', 'paused', 'picked');
-    Object.assign(c.style, { position: 'absolute', left: (rr.left - r.left) + 'px', top: (rr.top - r.top) + 'px', width: rr.width + 'px', height: rr.height + 'px', margin: 0 });
+    c.classList.remove('selected', 'over', 'playing', 'fading', 'paused', 'picked', 'cell-off');
+    c._dc = (i % cols) - (press.slot % cols);
+    c._dr = Math.floor(i / cols) - Math.floor(press.slot / cols);
+    Object.assign(c.style, { position: 'absolute', margin: 0 });
     const cv = el.querySelector('canvas.wf'), cv2 = c.querySelector('canvas.wf');
     if (cv && cv2) { cv2.width = cv.width; cv2.height = cv.height; try { cv2.getContext('2d').drawImage(cv, 0, 0); } catch (e) { /* rien */ } }
     ghost.appendChild(c);
   }
   if (slots.length > 1) ghost.dataset.count = slots.length;
+  ghost.style.transform = `translate(${press.x}px, ${press.y}px)`;
   document.body.appendChild(ghost);
   press.slots = slots;
+  sizeGhost(false, { w: r.width, h: r.height, g: lay.cell ? lay.cell.g : 10 });
+  beginDragLayout();
   document.body.classList.add('dragging');
   // les cases d'origine redeviennent des cases vides avec leur touche
-  setPreview(previewOf(curSet(), []) && sourcesEmptied(slots));
+  setPreview(sourcesEmptied(slots));
+}
+// Le fantôme prend la taille des cases de la grille (en douceur quand la grille s'anime)
+function sizeGhost(animate, cell) {
+  if (!ghost || !press) return;
+  const k = cell || lay.cell;
+  if (!k) return;
+  ghost.classList.toggle('anim', !!animate);
+  const ax = -press.fx * k.w, ay = -press.fy * k.h;
+  ghost.style.setProperty('--ax', ax + 'px');
+  ghost.style.setProperty('--ay', ay + 'px');
+  ghost.style.setProperty('--aw', k.w + 'px');
+  for (const c of ghost.children) {
+    c.style.left = (ax + c._dc * (k.w + k.g)) + 'px';
+    c.style.top = (ay + c._dr * (k.h + k.g)) + 'px';
+    c.style.width = k.w + 'px';
+    c.style.height = k.h + 'px';
+  }
 }
 function sourcesEmptied(slots) {
   const s = curSet();
@@ -1399,7 +1508,22 @@ function sourcesEmptied(slots) {
 function dropTargetAt(x, y) {
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
-  return el.closest('.tile, .set-item, .pill, #onair');
+  const tg = el.closest('.tile, .set-item, .pill, #onair');
+  if (tg) return tg;
+  return el.closest('#grid') ? nearestTile(x, y) : null;   // dans un interstice : la case la plus proche
+}
+// case visible la plus proche d'un point (les interstices entre cases n'interrompent pas le glisser)
+function nearestTile(x, y) {
+  let best = null, bd = Infinity;
+  for (const t of tileEls) {
+    if (t.classList.contains('cell-off')) continue;
+    const r = t.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
+    const d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = t; }
+  }
+  return bd <= 40 * 40 ? best : null;
 }
 const isSetTarget = tg => !!tg && tg.classList.contains('set-item');
 // Vers un set : copie par défaut, ⌘ pour déplacer. Dans la grille : déplacement, ⌥ pour copier.
@@ -1407,8 +1531,11 @@ const dragCopies = (tg, e) => (isSetTarget(tg) ? !e.metaKey : e.altKey);
 const OVER_CLS = ['over', 'over-swap', 'over-copy'];
 function moveDrag(e) {
   if (!ghost) return;
-  ghost.style.transform = `translate(${e.clientX - press.dx}px, ${e.clientY - press.dy}px)`;
+  press.last = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, metaKey: e.metaKey };
+  ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
   const tg = dropTargetAt(e.clientX, e.clientY);
+  // case survolée : pilote l'agrandissement de la grille
+  setDragHover(tg && tg.classList.contains('tile') ? +tg.dataset.i : -1);
   const copy = dragCopies(tg, e);
   ghost.classList.toggle('copy', copy);
   // aperçu en direct : les tuiles visées prennent provisoirement la place de celles qu'on déplace
@@ -1440,6 +1567,7 @@ function endDrag() {
   if (dropEl) dropEl.classList.remove(...OVER_CLS);
   dropEl = null;
   document.body.classList.remove('dragging');
+  endDragLayout();
   if (dragView) setPreview(null);
   else layoutGrid();
   press = null;
@@ -2713,35 +2841,44 @@ function bindUI() {
   // (case vide : elle recevra le son · case pleine : le son sera remplacé)
   const clearOver = except => grid.querySelectorAll('.over').forEach(o => o !== except && o.classList.remove('over', 'over-replace'));
   grid.addEventListener('dragover', e => {
-    const el = e.target.closest('.tile');
+    const el = e.target.closest('.tile') || nearestTile(e.clientX, e.clientY);
     if (!el) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     clearOver(el);
     el.classList.add('over');
     el.classList.toggle('over-replace', !el.classList.contains('empty'));
+    setDragHover(+el.dataset.i);
   });
   grid.addEventListener('dragleave', e => {
     const el = e.target.closest('.tile');
     if (el && !el.contains(e.relatedTarget)) el.classList.remove('over', 'over-replace');
   });
   grid.addEventListener('drop', e => {
-    const el = e.target.closest('.tile');
+    const el = e.target.closest('.tile') || nearestTile(e.clientX, e.clientY);
     if (!el) return;
     e.preventDefault(); e.stopPropagation();
     el.classList.remove('over', 'over-replace');
     clearOver(null);
-    document.body.classList.remove('filedrag');
     const slot = +el.dataset.i;
+    fileDrag(false);
     collectDropped(e.dataTransfer).then(files => { if (files.length) addFiles(files, slot); });
   });
   const fileDrag = on => {
     if (document.body.classList.contains('filedrag') === on) return;
+    if (on) beginDragLayout();
     document.body.classList.toggle('filedrag', on);
+    if (!on) endDragLayout();
     layoutGrid();
   };
   window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) fileDrag(true); });
-  window.addEventListener('dragover', e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+  // garde-fou : certains navigateurs n'envoient pas toujours « dragleave » ; sans « dragover » pendant 600 ms, le glisser est fini
+  let fileDragT = 0;
+  window.addEventListener('dragover', e => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (document.body.classList.contains('filedrag')) { clearTimeout(fileDragT); fileDragT = setTimeout(() => { clearOver(null); fileDrag(false); }, 600); }
+  });
   window.addEventListener('dragleave', e => { if (!e.relatedTarget) { clearOver(null); fileDrag(false); } });
   window.addEventListener('drop', e => {
     e.preventDefault();
@@ -2768,7 +2905,7 @@ function bindUI() {
     editing = !editing;
     document.body.classList.toggle('editing', editing);
     $('#editBtn').classList.toggle('on', editing);
-    renderGrid();
+    layoutGrid();                             // la grille s'ouvre / se referme en douceur
   });
   const mv = $('#masterVol');
   mv.addEventListener('input', () => {
@@ -2842,6 +2979,7 @@ function bindUI() {
   window.addEventListener('blur', () => {
     for (const id of heldKeys.values()) releaseHold(tileById(id));
     heldKeys.clear();
+    if (press && press.drag) endDrag();      // fenêtre quittée en plein glisser : on annule proprement
   });
   window.addEventListener('beforeunload', e => {
     if (voices.size || (bk.handle && bk.dirty && bk.perm === 'granted')) {
@@ -3195,7 +3333,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '27';
+const APP_VERSION = '28';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

@@ -895,3 +895,18 @@ body.dragging .tile:not(.empty) { transition: border-color .12s; }
   padding: 2px 5px; border-radius: 4px;
   background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.25); color: #fff;
 }
+
+/* ---- Grille v28 : comportement façon Farrago ----
+   pistes de taille fixe calculée en JS (largeur 0 pour les colonnes/lignes masquées),
+   animées en douceur ; chaque case a une place fixe (grid-area) ; l'espacement est porté par la marge des cases */
+.grid { gap: 0; padding: calc(var(--gap) / 2); align-content: start; justify-content: start; overflow: auto; min-width: 0; }
+.grid > .tile { margin: calc(var(--gap) / 2); min-width: 0; min-height: 0; }
+.grid.drag-layout { overflow: hidden; }
+.grid.anim { transition: grid-template-columns .23s cubic-bezier(.25, .8, .25, 1), grid-template-rows .23s cubic-bezier(.25, .8, .25, 1); }
+.tile.cell-off { display: none; }
+/* fantôme : prend la taille des cases, en douceur quand la grille s'anime */
+.drag-ghost > .tile { transition: none; }
+.drag-ghost.anim > .tile { transition: left .23s cubic-bezier(.25, .8, .25, 1), top .23s cubic-bezier(.25, .8, .25, 1), width .23s cubic-bezier(.25, .8, .25, 1), height .23s cubic-bezier(.25, .8, .25, 1); }
+.drag-ghost[data-count]::before { right: auto; left: calc(var(--ax, 0px) + var(--aw, 120px) - 14px); top: calc(var(--ay, 0px) - 10px); }
+.drag-ghost.copy::after { right: auto; bottom: auto; left: calc(var(--ax, 0px) + 8px); top: calc(var(--ay, 0px) + 8px); }
+@media (prefers-reduced-motion: reduce) { .grid.anim, .drag-ghost.anim > .tile { transition: none; } }
