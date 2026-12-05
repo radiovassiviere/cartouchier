@@ -2808,7 +2808,25 @@ function advanceQueue(v, when, fadeIn) {
 }
 // Enchaînement sans blanc : on programme le son suivant juste avant la fin
 // Avec un fondu enchaîné, le suivant démarre avant la fin et les deux se croisent
+// Liste en mode continu : le son suivant suit la liste telle qu'elle est maintenant
+// (sons ajoutés, insérés, déplacés ou supprimés pendant la lecture). Une file posée à la main est respectée.
+function syncListQueues() {
+  let changed = false;
+  for (const v of voices.values()) {
+    if (v.launched || v.loop || (!v.autoQ && v.queue.length)) continue;
+    const ls = listSetOf(v.tileId);
+    if (!ls || ls.playMode !== 'continuous') continue;
+    const nx = nextInList(ls, v.tileId);
+    const want = nx ? nx.id : null;
+    if ((v.queue[0] || null) === want && v.queue.length <= 1) continue;
+    v.queue = want ? [want] : [];
+    v.autoQ = !!want;
+    changed = true;
+  }
+  if (changed) renderPills();
+}
 function tickQueues() {
+  syncListQueues();
   const list = [...voices.values()];
   const now = ctx.currentTime;
   for (const v of list) {
@@ -2947,6 +2965,7 @@ function renderSetList() {
 }
 function renderGrid() {
   const s = curSet();
+  updateTotal(true);
   grid.classList.toggle('list', isList(s));
   if (isList(s)) {
     lay.key = ''; clearTimeout(lay.animT); lay.animT = 0;
@@ -3223,6 +3242,7 @@ function refreshCursor(scroll) {
   refreshListBar();
 }
 function refreshListBar() {
+  updateTotal(true);
   if (!isList()) return;
   const s = curSet();
   const bar = grid.querySelector('.list-bar'), foot = grid.querySelector('.list-foot');
@@ -3429,12 +3449,66 @@ function chainRemaining(v) {
   }
   return rem;
 }
+// Mode liste : en continu, durée restante jusqu'à la fin de la liste (son en cours ou sélectionné
+// + tous les sons qui suivent, fondus enchaînés déduits) ; à la demande, durée restante du seul
+// son en cours ou sélectionné. null si rien ne reste à jouer.
+function listRemaining(s) {
+  const played = s.played || [];
+  const v = listPlaying(s);
+  let t, rem;
+  if (v) { t = tileById(v.tileId); rem = Math.max(0, v.end - voicePos(v)); }
+  else {
+    t = cursorTile(s) || (!played.length ? firstInList(s) : null);
+    if (!t) return null;
+    rem = paused.has(t.id) ? Math.max(0, tileEnd(t) - paused.get(t.id)) : tileLen(t);
+  }
+  if (!t) return null;
+  rem = rem || 0;
+  // À la demande : chaque son est lancé à la main, seul le son en cours (ou sélectionné) compte
+  if (s.playMode !== 'continuous') return rem;
+  const xf = Math.max(0, +s.xfade || 0);
+  let prevLen = rem;
+  for (let n = nextInList(s, t.id); n; n = nextInList(s, n.id)) {
+    const len = tileLen(n) || 0;
+    // même règle que l'enchaînement réel : le fondu croisé ne dépasse pas la moitié de chaque son
+    const o = xf > 0 ? Math.min(xf, prevLen / 2, Math.max(0.05, len / 2)) : 0;
+    rem += len - o;
+    prevLen = len;
+  }
+  return rem;
+}
 function updateTotal(force) {
   const el = $('#playTotal');
   if (!el) return;
-  let total = 0, any = false;
-  for (const v of voices.values()) { any = true; total = Math.max(total, chainRemaining(v)); }
   let txt = '', title = '';
+  const cs = curSet();
+  if (isList(cs)) {
+    const rem = listRemaining(cs);
+    if (rem != null) {
+      txt = 'Reste ' + fmt(rem);
+      title = cs.playMode === 'continuous'
+        ? 'Durée restante jusqu’à la fin de la liste (son en cours + sons suivants)'
+        : 'Durée restante du son en cours (mode à la demande)';
+    } else {
+      txt = 'Liste terminée';
+      title = 'Plus aucun son à jouer dans la liste : « Réinitialiser » pour la reprendre';
+    }
+    if (!listSlots(cs).length) txt = title = '';
+    if (txt === totalTxt && !force) return;
+    totalTxt = txt;
+    el.textContent = txt;
+    el.title = title;
+    el.hidden = !txt;
+    return;
+  }
+  let total = 0, any = false;
+  const lists = new Set();
+  for (const v of voices.values()) {
+    any = true;
+    const ls = listSetOf(v.tileId);
+    if (ls) { if (!lists.has(ls)) { lists.add(ls); total = Math.max(total, listRemaining(ls) || 0); } }
+    else total = Math.max(total, chainRemaining(v));
+  }
   if (any) {
     txt = total === Infinity ? 'Reste : ∞ (boucle)' : 'Reste ' + fmt(total);
     title = 'Durée restante de la liste de lecture en cours (son à l’antenne + file d’attente)';
