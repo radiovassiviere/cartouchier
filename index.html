@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="32">
-<link rel="stylesheet" href="app/style.css?v=32">
+<meta name="app-version" content="33">
+<link rel="stylesheet" href="app/style.css?v=33">
 </head>
 <body>
 <header class="top">
@@ -91,9 +91,9 @@
     </section>
   </aside>
 
-  <div class="side-grip" data-side="left" title="Glisser pour élargir le panneau (double-clic : largeur par défaut)" aria-hidden="true"></div>
+  <div class="side-grip" data-side="left" role="separator" aria-orientation="vertical" aria-label="Redimensionner le panneau des sets" title="Glisser pour élargir ou réduire le panneau (double-clic : largeur d'origine)"></div>
   <main id="grid" class="grid"></main>
-  <div class="side-grip" data-side="right" title="Glisser pour élargir le panneau (double-clic : largeur par défaut)" aria-hidden="true"></div>
+  <div class="side-grip" data-side="right" role="separator" aria-orientation="vertical" aria-label="Redimensionner le panneau des réglages" title="Glisser pour élargir ou réduire le panneau (double-clic : largeur d'origine)"></div>
 
   <!-- Panneau droit : réglages du son -->
   <aside id="right" class="side right" aria-label="Réglages du son">
@@ -383,6 +383,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=32"></script>
+<script src="app/app.js?v=33"></script>
 </body>
 </html>

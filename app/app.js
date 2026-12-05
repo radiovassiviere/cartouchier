@@ -4003,12 +4003,26 @@ function normalizeShortcuts(sc) {
 }
 
 // ---------- Poignées des panneaux latéraux (largeur réglable, double-clic : largeur par défaut) ----------
-const SIDE_DEF = { left: 230, right: 380 }, SIDE_MIN = { left: 170, right: 300 }, SIDE_MAX = { left: 420, right: 640 };
+// Limites reprises de la version du 2-3 décembre : la largeur maximale suit la fenêtre
+// pour laisser toujours au moins 320 px à la grille ; réajustée quand la fenêtre change de taille.
+const PANEL_W = { left: { def: 230, min: 180, max: 480 }, right: { def: 380, min: 320, max: 760 } };
+function panelW(side) {
+  const p = PANEL_W[side];
+  const max = Math.min(p.max, Math.max(p.min, window.innerWidth - 320));
+  return clamp(Math.round(+state.ui[side + 'W'] || p.def), p.min, max);
+}
 function applySideWidths() {
-  for (const side of ['left', 'right']) {
-    const w = clamp(+(state.ui[side + 'W']) || SIDE_DEF[side], SIDE_MIN[side], SIDE_MAX[side]);
-    document.documentElement.style.setProperty(`--${side}-w`, w + 'px');
-  }
+  document.documentElement.style.setProperty('--left-w', panelW('left') + 'px');
+  document.documentElement.style.setProperty('--right-w', panelW('right') + 'px');
+}
+// contenu du panneau des réglages redessiné en continu pendant le glisser (formes d'onde)
+let sideRaf = 0;
+function redrawSide() {
+  if (sideRaf) return;
+  sideRaf = requestAnimationFrame(() => {
+    sideRaf = 0;
+    try { if (edTile()) { drawWave(); drawLsWave(); fillEdSub(); } } catch (e) { /* rien */ }
+  });
 }
 function bindSideGrips() {
   document.querySelectorAll('.side-grip').forEach(grip => {
@@ -4018,26 +4032,30 @@ function bindSideGrips() {
       if (e.button !== 0) return;
       e.preventDefault();
       try { grip.setPointerCapture(e.pointerId); } catch (err) { /* rien */ }
-      drag = { x: e.clientX, w: $('#' + side).getBoundingClientRect().width, id: e.pointerId };
+      drag = { x: e.clientX, w: panelW(side), id: e.pointerId };
+      grip.classList.add('drag');
       document.body.classList.add('resizing-x');
     });
     grip.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x;
-      state.ui[side + 'W'] = Math.round(clamp(drag.w + (side === 'left' ? dx : -dx), SIDE_MIN[side], SIDE_MAX[side]));
-      applySideWidths();
+      state.ui[side + 'W'] = drag.w + (side === 'left' ? dx : -dx);
+      state.ui[side + 'W'] = panelW(side);
+      applySideWidths(); redrawSide();
     });
     const up = e => {
       if (!drag || (e && e.pointerId !== drag.id)) return;
       drag = null;
+      grip.classList.remove('drag');
       document.body.classList.remove('resizing-x');
-      save(); redrawTileWaves(); if (edTile()) { drawWave(); drawLsWave(); }
+      save(); redrawTileWaves(); redrawSide();
     };
     grip.addEventListener('pointerup', up);
     grip.addEventListener('pointercancel', up);
     grip.addEventListener('lostpointercapture', up);
-    grip.addEventListener('dblclick', () => { delete state.ui[side + 'W']; applySideWidths(); save(); redrawTileWaves(); });
+    grip.addEventListener('dblclick', () => { state.ui[side + 'W'] = PANEL_W[side].def; applySideWidths(); save(); redrawTileWaves(); redrawSide(); });
   });
+  window.addEventListener('resize', applySideWidths);
 }
 
 // ---------- Thèmes ----------
@@ -4219,7 +4237,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '32';
+const APP_VERSION = '33';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
