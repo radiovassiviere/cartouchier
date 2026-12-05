@@ -233,6 +233,10 @@ function usedFileIds() {
     if (t.fileId) s.add(t.fileId);
     for (const h of t.history || []) s.add(h);
   }
+  for (const op of trash) for (const { tile } of op.items) {   // annulables avec ⌘Z
+    if (tile.fileId) s.add(tile.fileId);
+    for (const h of tile.history || []) s.add(h);
+  }
   return s;
 }
 async function gcFiles() {
@@ -1152,6 +1156,83 @@ function pickedSlots() {
   for (let i = 0; i < n; i++) if (s.tiles[i] && picked.has(s.tiles[i].id)) out.push(i);
   return out;
 }
+// ---------- Suppression au clavier (⌫, ⌦, ⌘⌫) et annulation (⌘Z / Ctrl+Z) ----------
+// Les cartouches supprimées restent en mémoire (et leurs fichiers ne sont pas effacés)
+// le temps de la session, pour pouvoir annuler.
+const trash = [];          // [{ setId, items: [{ slot, tile }] }]
+const TRASH_MAX = 30;
+let delConfirmUntil = 0;
+const isOnAir = t => voices.has(t.id) || !!activeVoice(t.id) || paused.has(t.id);
+// cartouches visées : la sélection, sinon celle ouverte dans les réglages
+function deleteTargets() {
+  const s = curSet();
+  const slots = pickedSlots();
+  if (!slots.length && edId) {
+    const f = findTile(edId);
+    if (f && f.set === s && f.slot < cellCount(s)) slots.push(f.slot);
+  }
+  return slots;
+}
+// retire des cartouches d'un set (sans confirmation) et mémorise l'opération pour ⌘Z
+function removeTiles(s, slots) {
+  const items = [];
+  for (const slot of slots) {
+    const tile = s.tiles[slot];
+    if (!tile) continue;
+    stopVoice(tile.id, 0); paused.delete(tile.id); pausedQueues.delete(tile.id);
+    standby = standby.filter(id => id !== tile.id);
+    picked.delete(tile.id);
+    closeEditorFor(tile.id);
+    s.tiles[slot] = null;
+    items.push({ slot, tile });
+  }
+  if (!items.length) return 0;
+  trash.push({ setId: s.id, items });
+  if (trash.length > TRASH_MAX) trash.shift();
+  pickAnchor = null;
+  if (s === curSet()) { layoutBusy = true; for (const it of items) renderTile(it.slot); layoutBusy = false; layoutGrid(); refreshPicked(); }
+  renderPills(); renderTabs(); renderSetList(); save();
+  return items.length;
+}
+function deleteSelected() {
+  const s = curSet();
+  const slots = deleteTargets();
+  if (!slots.length) { toast('Sélectionnez une ou plusieurs cartouches à supprimer (clic, ⌘ + clic, Maj + clic ou cadre)'); return; }
+  const live = slots.filter(i => isOnAir(s.tiles[i])).length;
+  if (live && performance.now() > delConfirmUntil) {   // garde-fou : un son à l'antenne
+    delConfirmUntil = performance.now() + 3000;
+    toast(`${live > 1 ? live + ' sons sont' : 'Un son est'} à l’antenne : appuyez de nouveau sur ⌫ pour supprimer quand même`);
+    return;
+  }
+  delConfirmUntil = 0;
+  const n = removeTiles(s, slots);
+  if (n) toast(`${n} cartouche${n > 1 ? 's supprimées' : ' supprimée'} · ⌘Z pour annuler`);
+}
+function undoDelete() {
+  const op = trash.pop();
+  if (!op) { toast('Rien à annuler'); return; }
+  const si = state.sets.findIndex(x => x.id === op.setId);
+  if (si < 0) { toast('Le set de ces cartouches n’existe plus'); return; }
+  const s = state.sets[si];
+  const ids = [];
+  let moved = 0, lost = 0;
+  for (const { slot, tile } of op.items) {
+    let i = slot;
+    if (s.tiles[i] || i >= MAX_COLS * MAX_ROWS) { i = freeSlot(s, slot); moved++; }   // case reprise entre-temps
+    if (i == null) { lost++; continue; }
+    if (i >= cellCount(s)) growSet(s, i + 1);
+    s.tiles[i] = tile;
+    ids.push(tile.id);
+  }
+  if (si !== state.current) state.current = si;
+  render();
+  setPicked(ids);
+  pickAnchor = null;
+  save();
+  toast(`${ids.length} cartouche${ids.length > 1 ? 's rétablies' : ' rétablie'}` +
+    (moved ? ` (${moved} placée${moved > 1 ? 's' : ''} dans une case libre)` : '') +
+    (lost ? ` · ${lost} sans place : grille pleine` : ''));
+}
 function updateLasso(e) {
   const x1 = Math.min(lasso.x, e.clientX), y1 = Math.min(lasso.y, e.clientY);
   const x2 = Math.max(lasso.x, e.clientX), y2 = Math.max(lasso.y, e.clientY);
@@ -2032,11 +2113,7 @@ function bindEditor() {
   armed($('#edDelete'), 'Confirmer la suppression', () => {
     const f = findTile(edId);
     if (!f) return;
-    stopVoice(f.tile.id, 0); paused.delete(f.tile.id);
-    f.set.tiles[f.slot] = null;
-    closeEditorFor(f.tile.id);
-    if (f.set === curSet()) renderTile(f.slot);
-    renderSetList(); save(); gcFiles();
+    if (removeTiles(f.set, [f.slot])) toast('Cartouche supprimée · ⌘Z pour annuler');
   });
   document.querySelectorAll('.seg.tools button').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
   $('#zoomIn').addEventListener('click', () => {
@@ -2719,6 +2796,20 @@ function bindUI() {
       setPicked(curSet().tiles.slice(0, cellCount(curSet())).filter(Boolean).map(t => t.id));
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {   // ⌘Z (Ctrl+Z, lettre Z quelle que soit la disposition) : annuler une suppression
+      e.preventDefault();
+      if (!e.repeat) undoDelete();
+      return;
+    }
+    // ⌫ (delete du Mac), ⌦ (fn + delete / Suppr) ou ⌘⌫ : supprimer la sélection
+    if ((e.key === 'Backspace' || e.key === 'Delete') && !e.altKey && !e.shiftKey) {
+      if (e.key === 'Delete' && !(e.metaKey || e.ctrlKey) && !deleteTargets().length && curSet().tiles.some(t => t && t.key === 'Delete')) { /* touche affectée à une cartouche */ }
+      else {
+        e.preventDefault();
+        if (!e.repeat) deleteSelected();
+        return;
+      }
+    }
     if (e.metaKey || e.ctrlKey) return;
     wake();
     if (e.key === 'Escape') { e.preventDefault(); stopAll(e.shiftKey ? 0 : state.fadeAll); return; }
@@ -3104,7 +3195,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '26';
+const APP_VERSION = '27';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
