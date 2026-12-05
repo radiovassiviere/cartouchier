@@ -1226,7 +1226,7 @@ function renderGrid() {
 // Le nombre de pistes CSS est toujours celui du set (colonnes/lignes masquées = largeur 0),
 // ce qui permet au navigateur d'animer en douceur chaque changement de taille.
 let layoutBusy = false, layoutQueued = false;
-const GROW_MS = 280, SHRINK_MS = 320, PEEK = 0.4, ANIM_MS = 230;
+const GROW_MS = 280, SHRINK_MS = 320, PEEK = 0.4, ANIM_MS = 230, MAX_FIT = 3;
 const TILE_MIN_W = 44, TILE_MIN_H = 28;
 const lay = {
   ext: null,          // { c, r } : dernière colonne / ligne dimensionnées (indices inclus)
@@ -1332,8 +1332,9 @@ function layoutGrid() {
   if (!(W > 0) || !(H > 0)) return;            // grille pas encore affichée : le ResizeObserver relancera
   const minW = Math.max(TILE_MIN_W, cssPx(cs, '--col-min', 0));
   // une piste = la case + son espacement ; les pistes remplissent toute la place
-  const tw = Math.max(minW + g, Math.floor(W / (nc + (peekC ? PEEK : 0)) * 100) / 100);
-  const th = Math.max(TILE_MIN_H + g, Math.floor(H / (nr + (peekR ? PEEK : 0)) * 100) / 100);
+  // taille maximale : celle d'une case d'une grille de 3 × 3 (évite les tuiles trop grandes)
+  const tw = Math.max(minW + g, Math.floor(Math.min(W / (nc + (peekC ? PEEK : 0)), W / MAX_FIT) * 100) / 100);
+  const th = Math.max(TILE_MIN_H + g, Math.floor(Math.min(H / (nr + (peekR ? PEEK : 0)), H / MAX_FIT) * 100) / 100);
   const tc = [], tr = [];
   for (let c = 0; c < cols; c++) tc.push(c <= showC ? tw + 'px' : '0px');
   for (let r = 0; r < rows; r++) tr.push(r <= showR ? th + 'px' : '0px');
@@ -4915,7 +4916,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');

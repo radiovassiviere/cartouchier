@@ -9,7 +9,7 @@
 <title>Cartouchier</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=" type="image/svg+xml">
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=">
-<meta name="app-version" content="34">
+<meta name="app-version" content="35">
 <style>
 /*
 VOICE  : console de studio radio, sobre et lisible à distance, en direct
@@ -2889,7 +2889,7 @@ function renderGrid() {
 // Le nombre de pistes CSS est toujours celui du set (colonnes/lignes masquées = largeur 0),
 // ce qui permet au navigateur d'animer en douceur chaque changement de taille.
 let layoutBusy = false, layoutQueued = false;
-const GROW_MS = 280, SHRINK_MS = 320, PEEK = 0.4, ANIM_MS = 230;
+const GROW_MS = 280, SHRINK_MS = 320, PEEK = 0.4, ANIM_MS = 230, MAX_FIT = 3;
 const TILE_MIN_W = 44, TILE_MIN_H = 28;
 const lay = {
   ext: null,          // { c, r } : dernière colonne / ligne dimensionnées (indices inclus)
@@ -2995,8 +2995,9 @@ function layoutGrid() {
   if (!(W > 0) || !(H > 0)) return;            // grille pas encore affichée : le ResizeObserver relancera
   const minW = Math.max(TILE_MIN_W, cssPx(cs, '--col-min', 0));
   // une piste = la case + son espacement ; les pistes remplissent toute la place
-  const tw = Math.max(minW + g, Math.floor(W / (nc + (peekC ? PEEK : 0)) * 100) / 100);
-  const th = Math.max(TILE_MIN_H + g, Math.floor(H / (nr + (peekR ? PEEK : 0)) * 100) / 100);
+  // taille maximale : celle d'une case d'une grille de 3 × 3 (évite les tuiles trop grandes)
+  const tw = Math.max(minW + g, Math.floor(Math.min(W / (nc + (peekC ? PEEK : 0)), W / MAX_FIT) * 100) / 100);
+  const th = Math.max(TILE_MIN_H + g, Math.floor(Math.min(H / (nr + (peekR ? PEEK : 0)), H / MAX_FIT) * 100) / 100);
   const tc = [], tr = [];
   for (let c = 0; c < cols; c++) tc.push(c <= showC ? tw + 'px' : '0px');
   for (let r = 0; r < rows; r++) tr.push(r <= showR ? th + 'px' : '0px');
@@ -6578,7 +6579,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
