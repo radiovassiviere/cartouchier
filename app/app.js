@@ -198,7 +198,7 @@ function newTile(slot, cols) {
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
 // Horloge : affichage, mode de réglage, écarts (ms) par rapport à l'horloge de l'appareil
-function defaultClock() { return { show: true, mode: 'auto', netOffset: 0, netAcc: null, netAt: 0, manOffset: 0 }; }
+function defaultClock() { return { show: true, frame: true, mode: 'auto', netOffset: 0, netAcc: null, netAt: 0, manOffset: 0 }; }
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
   fxPresets: [], skipSilence: false, silenceDb: -50, clock: defaultClock(),
@@ -5108,7 +5108,10 @@ function fillThemeUI() {
     g.items.map(([k, l, type, opts]) => {
       if (type === 'range') return `<label class="tg-wide">${esc(l)} <input type="range" data-k="${k}" min="15" max="90" step="1" value="${esc(val(k) || 30)}"><output>${esc(val(k) || 30)} %</output></label>`;
       if (type === 'select') return `<label>${esc(l)} <select data-k="${k}">${opts.map(([o, ol]) => `<option value="${o}"${val(k) === o ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select></label>`;
-      return `<label><input type="color" data-k="${k}" value="${esc(val(k) || '#000000')}">${esc(l)}</label>`;
+      // chaque couleur peut être remplacée par « transparent » (le bouton à damier)
+      const cur = val(k) || '#000000', tr = cur === 'transparent';
+      const hex = tr ? opaqueFor(k) : cur;
+      return `<label class="${tr ? 'is-tr' : ''}"><span class="tg-sw"><input type="color" data-k="${k}" value="${esc(hex)}"><button type="button" class="tg-tr checker${tr ? ' on' : ''}" data-tr="${k}" aria-pressed="${tr}" title="${tr ? 'Transparent — cliquer pour revenir à une couleur' : 'Rendre transparent à la place de la couleur'}" aria-label="Transparent"></button></span>${esc(l)}${tr ? ' <span class="hint">(transparent)</span>' : ''}</label>`;
     }).join('') + '</fieldset>').join('');
   const saved = !t.vars && (state.themes || []).find(x => x.id === t.base);
   $('#themeDel').hidden = !saved;
@@ -5117,6 +5120,17 @@ function fillThemeUI() {
     ? 'Thème modifié : donnez-lui un nom et enregistrez-le pour le retrouver dans la liste.'
     : saved ? 'Thème enregistré. Modifiez une couleur puis réenregistrez sous le même nom pour le mettre à jour.'
       : 'Choisissez un thème proposé, ou modifiez les couleurs pour créer le vôtre.';
+}
+// Dernière couleur opaque de chaque réglage, pour revenir d'un « transparent »
+const themeOpaque = {};
+const isHex = c => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+function opaqueFor(k) {
+  if (isHex(themeOpaque[k])) return themeOpaque[k];
+  const id = (state.theme || {}).base;
+  const ut = (state.themes || []).find(x => x.id === id);
+  const base = (ut && ut.vars) || (THEMES[id] || THEMES.studio).v || {};
+  if (isHex(base[k])) return base[k];
+  return isHex(THEME_DEFAULTS[k]) ? THEME_DEFAULTS[k] : '#000000';
 }
 function editThemeVar(k, val) {
   const v = Object.assign({}, currentThemeVars());
@@ -5139,6 +5153,16 @@ function bindTheme() {
     $('#themePrev').innerHTML = themePreview(currentThemeVars());
   });
   $('#themeVars').addEventListener('change', () => fillThemeUI());
+  $('#themeVars').addEventListener('click', e => {
+    const b = e.target.closest('[data-tr]');
+    if (!b) return;
+    e.preventDefault();
+    const k = b.dataset.tr;
+    const cur = currentThemeVars()[k];
+    if (cur === 'transparent') editThemeVar(k, opaqueFor(k));
+    else { if (isHex(cur)) themeOpaque[k] = cur; editThemeVar(k, 'transparent'); }
+    fillThemeUI();
+  });
   $('#themeSave').addEventListener('click', () => {
     const name = $('#themeName').value.trim();
     if (!name) { toast('Donnez un nom au thème'); $('#themeName').focus(); return; }
@@ -5210,7 +5234,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '39';
+const APP_VERSION = '41';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -5266,10 +5290,9 @@ function buildClock() {
   }
   const xs = [31, 62, 112, 143], y = 75;
   el.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true">
-    <defs><filter id="clkGlow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     <rect class="frame" x="1" y="1" width="198" height="198" rx="12"/>
-    <g class="dots" filter="url(#clkGlow)">${dots}</g>
-    <g class="digits" filter="url(#clkGlow)" transform="translate(100 100) scale(.9) translate(-100 -100) skewX(-6) translate(10.5 0)">
+    <g class="dots">${dots}</g>
+    <g class="digits" transform="translate(100 100) scale(.9) translate(-100 -100) skewX(-6) translate(10.5 0)">
       ${xs.map((x, i) => `<g data-d="${i}">${seg7Paths(x, y)}</g>`).join('')}
       <circle class="seg7 colon" cx="100" cy="88" r="3.4"/><circle class="seg7 colon" cx="97.5" cy="112" r="3.4"/>
     </g></svg>`;
@@ -5301,6 +5324,9 @@ function applyClock() {
   if (!clk.el) buildClock();
   if (!clk.el) return;
   clk.el.hidden = !c.show;
+  clk.el.classList.toggle('noframe', c.frame === false);
+  const tr = $('#topRight');
+  if (tr) tr.classList.toggle('with-clock', !!c.show);
   clk.el.classList.toggle('unsync', c.mode === 'auto' && !c.netAt);
   clockFrame(true);
 }
@@ -5399,6 +5425,8 @@ function fillClockStat() {
 function fillClockUI() {
   const c = state.clock;
   $('#clockShow').checked = !!c.show;
+  $('#clockFrame').checked = c.frame !== false;
+  $('#clockFrame').disabled = !c.show;
   $('#clockMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === c.mode));
   $('#clockAuto').hidden = c.mode !== 'auto';
   $('#clockMan').hidden = c.mode !== 'manual';
@@ -5420,7 +5448,8 @@ function bindClock() {
     openSettings('look');
     setTimeout(() => { const h = $('#clockSec'); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 30);
   });
-  $('#clockShow').addEventListener('change', e => { state.clock.show = e.target.checked; save(); applyClock(); });
+  $('#clockShow').addEventListener('change', e => { state.clock.show = e.target.checked; save(); applyClock(); fillClockUI(); });
+  $('#clockFrame').addEventListener('change', e => { state.clock.frame = e.target.checked; save(); applyClock(); });
   $('#clockMode').addEventListener('click', e => {
     const b = e.target.closest('button[data-v]');
     if (!b) return;

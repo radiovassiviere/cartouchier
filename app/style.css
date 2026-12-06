@@ -1211,21 +1211,34 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
 
 /* ---- Horloge de studio (LED rouges, secondes sur le cercle) ---- */
 :root { --clock: #ff2a1f; --clock-face: #0a0a0a; }
+/* colonne de droite : commandes de lecture, horloge en dessous */
+.top-right { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.top-right.with-clock { align-self: flex-start; }
 .clock {
-  flex: none; align-self: center; padding: 0; border: 0; background: none; cursor: pointer;
-  height: clamp(60px, calc(var(--onair-h) + 22px), 210px); aspect-ratio: 1;
-  margin: -3px 0 -6px 2px; border-radius: 9px;
+  flex: none; padding: 0; border: 0; background: none; cursor: pointer;
+  /* même hauteur totale que la zone En cours : grandit avec elle (poignée) */
+  height: max(52px, calc(var(--onair-h) - 19px)); aspect-ratio: 1;
+  border-radius: 9px;
 }
 .clock[hidden] { display: none; }
-.clock svg { display: block; width: 100%; height: 100%; }
+.clock svg { display: block; width: 100%; height: 100%; shape-rendering: geometricPrecision; }
 .clock .frame { fill: var(--clock-face); stroke: color-mix(in srgb, var(--clock-face) 70%, #888); stroke-width: 2; }
+.clock.noframe .frame { display: none; }
 .clock .sd { fill: color-mix(in srgb, var(--clock-face) 78%, #fff); }
+.clock.noframe .sd { fill: color-mix(in srgb, var(--panel) 75%, var(--ink)); }
 .clock .sd.on { fill: var(--clock); }
 .clock .seg7 { fill: var(--clock); }
-.clock .seg7.off { fill: color-mix(in srgb, var(--clock-face) 95%, var(--clock)); }
+.clock .seg7.off { fill: transparent; }
 .clock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.clock.unsync .sd.on { opacity: .8; }
 .clock-man { display: flex; flex-direction: column; gap: 8px; }
 .clock-man[hidden], #clockAuto[hidden] { display: none; }
 #clockTime { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: var(--ink); font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .clock { height: 56px; } }
+
+/* Thème : couleur ou transparent */
+.tg-sw { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.checker { background-color: #fff; background-image: linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%), linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%); background-size: 8px 8px; background-position: 0 0, 4px 4px; }
+.tg-tr { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; opacity: .55; position: relative; }
+.tg-tr:hover { opacity: 1; border-color: var(--line-hi); }
+.tg-tr.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tg label.is-tr input[type=color] { opacity: .25; }
+.tg label.is-tr { color: var(--ink); }

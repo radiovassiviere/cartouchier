@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
-<meta name="app-version" content="39">
-<link rel="stylesheet" href="app/style.css?v=39">
+<meta name="app-version" content="41">
+<link rel="stylesheet" href="app/style.css?v=41">
 </head>
 <body>
 <header class="top">
@@ -29,6 +29,7 @@
   </section>
   </div>
 
+  <div class="top-right" id="topRight">
   <div class="tb">
     <label class="master" title="Volume général de l'antenne (double-clic : 0 dB)">
       <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
@@ -56,6 +57,7 @@
     </button>
   </div>
   <button type="button" id="clock" class="clock" hidden aria-label="Horloge" title="Horloge — cliquer pour la régler (Réglages › Apparence)"></button>
+  </div>
   <div id="topGrip" class="top-grip" title="Glisser pour agrandir la zone « En cours » (double-clic : grand / petit)" aria-label="Redimensionner la zone En cours"><span></span></div>
 </header>
 
@@ -390,6 +392,7 @@
     <p class="hint" id="themeHint"></p>
     <h3 id="clockSec">Horloge</h3>
     <label class="row check"><input type="checkbox" id="clockShow"> Afficher l'horloge en haut à droite (secondes sur le cercle). Couleurs : Thème › Horloge</label>
+    <label class="row check"><input type="checkbox" id="clockFrame"> Afficher le cadre de l'horloge</label>
     <div class="row">Réglage de l'heure
       <div class="seg" id="clockMode" role="group" aria-label="Réglage de l'heure">
         <button type="button" data-v="auto" title="L'heure est prise sur Internet dès que l'appli est connectée, puis resynchronisée toutes les 30 minutes">Automatique</button>
@@ -489,6 +492,6 @@
 <input type="file" id="importPick" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status"></div>
 
-<script src="app/app.js?v=39"></script>
+<script src="app/app.js?v=41"></script>
 </body>
 </html>

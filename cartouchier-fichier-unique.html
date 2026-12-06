@@ -9,7 +9,7 @@
 <title>Cartouchier</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=" type="image/svg+xml">
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxMjEzMTYiLz48cmVjdCB4PSI5IiB5PSI5IiB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjZTU0ODRkIi8+PHJlY3QgeD0iMzUiIHk9IjkiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjQiIGZpbGw9IiMwMDkwZmYiLz48cmVjdCB4PSI5IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iIzQ2YTc1OCIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iNCIgZmlsbD0iI2Y1YjQwMCIvPjwvc3ZnPgo=">
-<meta name="app-version" content="39">
+<meta name="app-version" content="41">
 <style>
 /*
 VOICE  : console de studio radio, sobre et lisible à distance, en direct
@@ -1224,24 +1224,37 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
 
 /* ---- Horloge de studio (LED rouges, secondes sur le cercle) ---- */
 :root { --clock: #ff2a1f; --clock-face: #0a0a0a; }
+/* colonne de droite : commandes de lecture, horloge en dessous */
+.top-right { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.top-right.with-clock { align-self: flex-start; }
 .clock {
-  flex: none; align-self: center; padding: 0; border: 0; background: none; cursor: pointer;
-  height: clamp(60px, calc(var(--onair-h) + 22px), 210px); aspect-ratio: 1;
-  margin: -3px 0 -6px 2px; border-radius: 9px;
+  flex: none; padding: 0; border: 0; background: none; cursor: pointer;
+  /* même hauteur totale que la zone En cours : grandit avec elle (poignée) */
+  height: max(52px, calc(var(--onair-h) - 19px)); aspect-ratio: 1;
+  border-radius: 9px;
 }
 .clock[hidden] { display: none; }
-.clock svg { display: block; width: 100%; height: 100%; }
+.clock svg { display: block; width: 100%; height: 100%; shape-rendering: geometricPrecision; }
 .clock .frame { fill: var(--clock-face); stroke: color-mix(in srgb, var(--clock-face) 70%, #888); stroke-width: 2; }
+.clock.noframe .frame { display: none; }
 .clock .sd { fill: color-mix(in srgb, var(--clock-face) 78%, #fff); }
+.clock.noframe .sd { fill: color-mix(in srgb, var(--panel) 75%, var(--ink)); }
 .clock .sd.on { fill: var(--clock); }
 .clock .seg7 { fill: var(--clock); }
-.clock .seg7.off { fill: color-mix(in srgb, var(--clock-face) 95%, var(--clock)); }
+.clock .seg7.off { fill: transparent; }
 .clock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.clock.unsync .sd.on { opacity: .8; }
 .clock-man { display: flex; flex-direction: column; gap: 8px; }
 .clock-man[hidden], #clockAuto[hidden] { display: none; }
 #clockTime { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: var(--ink); font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .clock { height: 56px; } }
+
+/* Thème : couleur ou transparent */
+.tg-sw { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.checker { background-color: #fff; background-image: linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%), linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%); background-size: 8px 8px; background-position: 0 0, 4px 4px; }
+.tg-tr { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; opacity: .55; position: relative; }
+.tg-tr:hover { opacity: 1; border-color: var(--line-hi); }
+.tg-tr.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tg label.is-tr input[type=color] { opacity: .25; }
+.tg label.is-tr { color: var(--ink); }
 </style>
 </head>
 <body>
@@ -1260,6 +1273,7 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
   </section>
   </div>
 
+  <div class="top-right" id="topRight">
   <div class="tb">
     <label class="master" title="Volume général de l'antenne (double-clic : 0 dB)">
       <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
@@ -1287,6 +1301,7 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
     </button>
   </div>
   <button type="button" id="clock" class="clock" hidden aria-label="Horloge" title="Horloge — cliquer pour la régler (Réglages › Apparence)"></button>
+  </div>
   <div id="topGrip" class="top-grip" title="Glisser pour agrandir la zone « En cours » (double-clic : grand / petit)" aria-label="Redimensionner la zone En cours"><span></span></div>
 </header>
 
@@ -1621,6 +1636,7 @@ body:has(.dlg.settings.dragging-dlg) { cursor: grabbing; -webkit-user-select: no
     <p class="hint" id="themeHint"></p>
     <h3 id="clockSec">Horloge</h3>
     <label class="row check"><input type="checkbox" id="clockShow"> Afficher l'horloge en haut à droite (secondes sur le cercle). Couleurs : Thème › Horloge</label>
+    <label class="row check"><input type="checkbox" id="clockFrame"> Afficher le cadre de l'horloge</label>
     <div class="row">Réglage de l'heure
       <div class="seg" id="clockMode" role="group" aria-label="Réglage de l'heure">
         <button type="button" data-v="auto" title="L'heure est prise sur Internet dès que l'appli est connectée, puis resynchronisée toutes les 30 minutes">Automatique</button>
@@ -1922,7 +1938,7 @@ function newTile(slot, cols) {
 }
 const MAX_COLS = 16, MAX_ROWS = 16;
 // Horloge : affichage, mode de réglage, écarts (ms) par rapport à l'horloge de l'appareil
-function defaultClock() { return { show: true, mode: 'auto', netOffset: 0, netAcc: null, netAt: 0, manOffset: 0 }; }
+function defaultClock() { return { show: true, frame: true, mode: 'auto', netOffset: 0, netAcc: null, netAt: 0, manOffset: 0 }; }
 let state = {
   sets: [newSet('Set 1')], current: 0, masterDb: 0, cueDb: 0, fadeAll: 2, xfade: 0, endWarn: 10, theme: { base: 'studio', vars: null }, themes: [], customColors: [],
   fxPresets: [], skipSilence: false, silenceDb: -50, clock: defaultClock(),
@@ -6832,7 +6848,10 @@ function fillThemeUI() {
     g.items.map(([k, l, type, opts]) => {
       if (type === 'range') return `<label class="tg-wide">${esc(l)} <input type="range" data-k="${k}" min="15" max="90" step="1" value="${esc(val(k) || 30)}"><output>${esc(val(k) || 30)} %</output></label>`;
       if (type === 'select') return `<label>${esc(l)} <select data-k="${k}">${opts.map(([o, ol]) => `<option value="${o}"${val(k) === o ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select></label>`;
-      return `<label><input type="color" data-k="${k}" value="${esc(val(k) || '#000000')}">${esc(l)}</label>`;
+      // chaque couleur peut être remplacée par « transparent » (le bouton à damier)
+      const cur = val(k) || '#000000', tr = cur === 'transparent';
+      const hex = tr ? opaqueFor(k) : cur;
+      return `<label class="${tr ? 'is-tr' : ''}"><span class="tg-sw"><input type="color" data-k="${k}" value="${esc(hex)}"><button type="button" class="tg-tr checker${tr ? ' on' : ''}" data-tr="${k}" aria-pressed="${tr}" title="${tr ? 'Transparent — cliquer pour revenir à une couleur' : 'Rendre transparent à la place de la couleur'}" aria-label="Transparent"></button></span>${esc(l)}${tr ? ' <span class="hint">(transparent)</span>' : ''}</label>`;
     }).join('') + '</fieldset>').join('');
   const saved = !t.vars && (state.themes || []).find(x => x.id === t.base);
   $('#themeDel').hidden = !saved;
@@ -6841,6 +6860,17 @@ function fillThemeUI() {
     ? 'Thème modifié : donnez-lui un nom et enregistrez-le pour le retrouver dans la liste.'
     : saved ? 'Thème enregistré. Modifiez une couleur puis réenregistrez sous le même nom pour le mettre à jour.'
       : 'Choisissez un thème proposé, ou modifiez les couleurs pour créer le vôtre.';
+}
+// Dernière couleur opaque de chaque réglage, pour revenir d'un « transparent »
+const themeOpaque = {};
+const isHex = c => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+function opaqueFor(k) {
+  if (isHex(themeOpaque[k])) return themeOpaque[k];
+  const id = (state.theme || {}).base;
+  const ut = (state.themes || []).find(x => x.id === id);
+  const base = (ut && ut.vars) || (THEMES[id] || THEMES.studio).v || {};
+  if (isHex(base[k])) return base[k];
+  return isHex(THEME_DEFAULTS[k]) ? THEME_DEFAULTS[k] : '#000000';
 }
 function editThemeVar(k, val) {
   const v = Object.assign({}, currentThemeVars());
@@ -6863,6 +6893,16 @@ function bindTheme() {
     $('#themePrev').innerHTML = themePreview(currentThemeVars());
   });
   $('#themeVars').addEventListener('change', () => fillThemeUI());
+  $('#themeVars').addEventListener('click', e => {
+    const b = e.target.closest('[data-tr]');
+    if (!b) return;
+    e.preventDefault();
+    const k = b.dataset.tr;
+    const cur = currentThemeVars()[k];
+    if (cur === 'transparent') editThemeVar(k, opaqueFor(k));
+    else { if (isHex(cur)) themeOpaque[k] = cur; editThemeVar(k, 'transparent'); }
+    fillThemeUI();
+  });
   $('#themeSave').addEventListener('click', () => {
     const name = $('#themeName').value.trim();
     if (!name) { toast('Donnez un nom au thème'); $('#themeName').focus(); return; }
@@ -6934,7 +6974,7 @@ function bindTips() {
 }
 
 // ---------- Démarrage ----------
-const APP_VERSION = '39';
+const APP_VERSION = '41';
 function bootError(msg) {
   console.error(msg);
   let b = document.getElementById('bootErr');
@@ -6990,10 +7030,9 @@ function buildClock() {
   }
   const xs = [31, 62, 112, 143], y = 75;
   el.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true">
-    <defs><filter id="clkGlow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     <rect class="frame" x="1" y="1" width="198" height="198" rx="12"/>
-    <g class="dots" filter="url(#clkGlow)">${dots}</g>
-    <g class="digits" filter="url(#clkGlow)" transform="translate(100 100) scale(.9) translate(-100 -100) skewX(-6) translate(10.5 0)">
+    <g class="dots">${dots}</g>
+    <g class="digits" transform="translate(100 100) scale(.9) translate(-100 -100) skewX(-6) translate(10.5 0)">
       ${xs.map((x, i) => `<g data-d="${i}">${seg7Paths(x, y)}</g>`).join('')}
       <circle class="seg7 colon" cx="100" cy="88" r="3.4"/><circle class="seg7 colon" cx="97.5" cy="112" r="3.4"/>
     </g></svg>`;
@@ -7025,6 +7064,9 @@ function applyClock() {
   if (!clk.el) buildClock();
   if (!clk.el) return;
   clk.el.hidden = !c.show;
+  clk.el.classList.toggle('noframe', c.frame === false);
+  const tr = $('#topRight');
+  if (tr) tr.classList.toggle('with-clock', !!c.show);
   clk.el.classList.toggle('unsync', c.mode === 'auto' && !c.netAt);
   clockFrame(true);
 }
@@ -7123,6 +7165,8 @@ function fillClockStat() {
 function fillClockUI() {
   const c = state.clock;
   $('#clockShow').checked = !!c.show;
+  $('#clockFrame').checked = c.frame !== false;
+  $('#clockFrame').disabled = !c.show;
   $('#clockMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === c.mode));
   $('#clockAuto').hidden = c.mode !== 'auto';
   $('#clockMan').hidden = c.mode !== 'manual';
@@ -7144,7 +7188,8 @@ function bindClock() {
     openSettings('look');
     setTimeout(() => { const h = $('#clockSec'); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 30);
   });
-  $('#clockShow').addEventListener('change', e => { state.clock.show = e.target.checked; save(); applyClock(); });
+  $('#clockShow').addEventListener('change', e => { state.clock.show = e.target.checked; save(); applyClock(); fillClockUI(); });
+  $('#clockFrame').addEventListener('change', e => { state.clock.frame = e.target.checked; save(); applyClock(); });
   $('#clockMode').addEventListener('click', e => {
     const b = e.target.closest('button[data-v]');
     if (!b) return;
